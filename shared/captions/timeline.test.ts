@@ -113,6 +113,18 @@ describe('resolveSceneCues', () => {
     );
   });
 
+  it('keeps a short tail at a scene boundary — only cuts drop fragments', () => {
+    // The 200 ms rule exists so a cut can't leave a caption flashing. A
+    // scene boundary is not a cut: the footage keeps playing on the other
+    // side, so the words spoken over it must not disappear.
+    const words = speak(['alpha', 'bravo', 'charlie']);
+    // The cue runs 0–700; scene a ends 100 ms in.
+    const out = resolve([scene('a', 0, 100), scene('b', 100, 5000)], words);
+    expect(out[0].cues).toHaveLength(1);
+    expect(out[0].cues[0]).toMatchObject({ startMs: 0, endMs: 100 });
+    expect(out[0].cues[0].lines).toEqual(['alpha']);
+  });
+
   it('handles several cuts inside one scene', () => {
     const words = speak(['one', 'two', 'six', 'ten', 'two']);
     const out = resolve(

@@ -2,7 +2,7 @@ import { spawn } from 'node:child_process';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import os from 'node:os';
-import ffmpegPath from 'ffmpeg-static';
+import { ffmpegBinary } from '../ffmpeg';
 import {
   CAPTION_STYLE,
   splitCuesBySubScene,
@@ -547,16 +547,6 @@ function screenBlocksGraph(
   return { chain, outLabel: `[${outLabel}]` };
 }
 
-function ffmpegBinary(): string {
-  if (!ffmpegPath) throw new Error('ffmpeg binary not found');
-  // In dev, ffmpegPath is absolute. In a packaged app it points inside
-  // app.asar.unpacked (we'll configure electron-builder accordingly).
-  return (ffmpegPath as unknown as string).replace(
-    'app.asar',
-    'app.asar.unpacked',
-  );
-}
-
 function run(args: string[], logTag: string, cwd?: string): Promise<void> {
   return new Promise((resolve, reject) => {
     const p = spawn(ffmpegBinary(), args, {
@@ -874,23 +864,15 @@ function splitSceneByTrims(
   scene: ExportRequest['scenes'][number],
   cues: Cue[],
 ): SubScene[] {
-  const ranges = survivingRanges({
+  const asCaptionScene = {
     id: scene.id,
     start: scene.start,
     end: scene.end,
     audioSource: scene.audioSource,
     cuts: scene.trimClips ?? [],
-  });
-  const cuesPerRange = splitCuesBySubScene(
-    {
-      id: scene.id,
-      start: scene.start,
-      end: scene.end,
-      audioSource: scene.audioSource,
-      cuts: scene.trimClips ?? [],
-    },
-    cues,
-  );
+  };
+  const ranges = survivingRanges(asCaptionScene);
+  const cuesPerRange = splitCuesBySubScene(asCaptionScene, cues);
 
   return ranges.map((range, i) => ({
     ...scene,

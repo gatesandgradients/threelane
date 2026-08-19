@@ -77,13 +77,13 @@ export function CaptionsSection({
       {enabled && supported && (
         <div className="mt-3 space-y-3">
           {engineBroken && (
-            <Notice tone="error">
+            <Notice>
               The transcriber isn’t available in this build
               {captions.engine?.engineError ? `: ${captions.engine.engineError}` : '.'}
             </Notice>
           )}
 
-          {captions.runError && <Notice tone="error">{captions.runError}</Notice>}
+          {captions.runError && <Notice>{captions.runError}</Notice>}
 
           {captions.model.status === 'downloading' && (
             <div>
@@ -276,20 +276,9 @@ function Bar({ value }: { value: number }) {
   );
 }
 
-function Notice({
-  tone,
-  children,
-}: {
-  tone: 'error';
-  children: React.ReactNode;
-}) {
+function Notice({ children }: { children: React.ReactNode }) {
   return (
-    <p
-      className={cn(
-        'text-[11px] rounded-md border px-2.5 py-2 break-words',
-        tone === 'error' && 'border-destructive/50 text-red-400',
-      )}
-    >
+    <p className="text-[11px] rounded-md border border-destructive/50 text-red-400 px-2.5 py-2 break-words">
       {children}
     </p>
   );

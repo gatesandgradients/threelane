@@ -38,6 +38,9 @@ export function chunkWordCues(words: TranscriptWord[]): WordCue[] {
     groups.map((g) => ({
       startMs: g[0].startMs,
       endMs: g[g.length - 1].endMs,
+      // Non-null: `group` only ever accepted a word into this cue after
+      // `layout` returned a result for it, so the same call cannot now
+      // fail. A cue is also never empty.
       lines: layout(g.map((word) => word.text))!,
       words: g,
     })),

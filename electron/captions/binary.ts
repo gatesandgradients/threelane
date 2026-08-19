@@ -74,11 +74,19 @@ export async function probeWhisper(): Promise<WhisperProbe> {
   }
   try {
     await new Promise<void>((resolve, reject) => {
-      const child = spawn(bin, ['--help'], { stdio: 'ignore' });
+      const child = spawn(bin, ['--help'], { stdio: ['ignore', 'pipe', 'pipe'] });
+      let output = '';
+      child.stdout.on('data', (d) => (output += d.toString()));
+      child.stderr.on('data', (d) => (output += d.toString()));
       child.on('error', reject);
-      // whisper-cli exits non-zero after printing usage on some builds;
-      // running at all is the signal we want, not the exit code.
-      child.on('close', () => resolve());
+      child.on('close', () => {
+        // The exit code is not the signal: whisper-cli exits non-zero after
+        // printing its usage on some builds. Output is — a binary that
+        // spawns and then dies for want of a runtime library produces
+        // none, and `spawn` alone would have called that a success.
+        if (output.trim().length > 0) resolve();
+        else reject(new Error('the transcriber started but produced no output'));
+      });
     });
     return { ok: true, version, path: bin };
   } catch (e) {

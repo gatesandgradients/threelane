@@ -2,8 +2,8 @@ import { spawn, type ChildProcess } from 'node:child_process';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import ffmpegPath from 'ffmpeg-static';
-import type { TranscriptWord } from '@shared/captions';
+import { ffmpegBinary } from '../ffmpeg';
+import type { CaptionsEvent, TranscriptWord } from '@shared/captions';
 import { whisperBinaryPath } from './binary';
 import { ensureModel, modelPath, modelReady } from './model';
 import { hasSpeech, readPcm } from './pcm';
@@ -32,20 +32,6 @@ export interface TranscribeRequest {
   projectId: string;
   tracks: TranscribeTrack[];
 }
-
-export type CaptionsEvent =
-  | { type: 'model-progress'; receivedBytes: number; totalBytes: number }
-  | { type: 'model-ready' }
-  | { type: 'track-start'; trackId: string }
-  /** `progress` is 0..1. */
-  | { type: 'track-progress'; trackId: string; progress: number }
-  | { type: 'track-done'; trackId: string; words: TranscriptWord[] }
-  /** The track held no speech, so it was never handed to the transcriber. */
-  | { type: 'track-silent'; trackId: string }
-  | { type: 'track-error'; trackId: string; message: string }
-  | { type: 'run-done' }
-  | { type: 'run-cancelled' }
-  | { type: 'run-error'; message: string };
 
 type Emit = (event: CaptionsEvent) => void;
 
@@ -160,11 +146,6 @@ async function transcribeTrack(
     await fs.rm(wav, { force: true }).catch(() => {});
     await fs.rm(`${wav}.json`, { force: true }).catch(() => {});
   }
-}
-
-function ffmpegBinary(): string {
-  if (!ffmpegPath) throw new Error('bundled ffmpeg not found');
-  return (ffmpegPath as unknown as string).replace('app.asar', 'app.asar.unpacked');
 }
 
 /** Decode any recorded track to the 16 kHz mono PCM whisper.cpp requires. */

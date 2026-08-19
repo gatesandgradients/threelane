@@ -141,15 +141,23 @@ function placeInScene(scene: CaptionScene, cues: WordCue[]): Cue[] {
 
   const out: Cue[] = [];
   for (const cue of cues) {
-    // The windows this cue is still visible through. A window too short to
-    // read is dropped rather than flashed for an instant.
+    // The windows this cue is still visible through.
     const windows = ranges
       .map((range, i) => ({
         index: i,
         startMs: Math.max(cue.startMs, range.start),
         endMs: Math.min(cue.endMs, range.end),
       }))
-      .filter((w) => w.endMs - w.startMs >= CUE_TIMING.minFragmentMs);
+      .filter((w) => {
+        if (w.endMs <= w.startMs) return false;
+        // The sub-200 ms rule is about cuts, not about scenes. A cue
+        // shortened by a cut and left too brief to read is a flash and
+        // gets dropped; the same cue merely running up to a scene
+        // boundary is still playing on the other side of it, and dropping
+        // that would lose words from footage nobody removed.
+        if (!shortenedByCut(scene, ranges[w.index], cue)) return true;
+        return w.endMs - w.startMs >= CUE_TIMING.minFragmentMs;
+      });
     if (windows.length === 0) continue;
 
     // Each word goes to exactly one window — the one it is most audible
@@ -177,11 +185,28 @@ function placeInScene(scene: CaptionScene, cues: WordCue[]): Cue[] {
       out.push({
         startMs: part.window.startMs + base,
         endMs: part.window.endMs + base,
+        // Non-null: these are a subset of words that already laid out
+        // together, and fewer words never fail to fit.
         lines: layout(part.words.map((w) => w.text))!,
       });
     }
   }
   return out.sort((a, b) => a.startMs - b.startMs);
+}
+
+/**
+ * Whether a cut — rather than the scene's own extent — is what clipped
+ * this cue inside this range. A range edge strictly inside the scene is a
+ * cut edge; a range edge at the scene's own start or end is not.
+ */
+function shortenedByCut(
+  scene: CaptionScene,
+  range: CutRange,
+  cue: Cue,
+): boolean {
+  const clippedAtStart = cue.startMs < range.start && range.start > scene.start;
+  const clippedAtEnd = cue.endMs > range.end && range.end < scene.end;
+  return clippedAtStart || clippedAtEnd;
 }
 
 function shiftCue(cue: WordCue, offsetMs: number): WordCue {

@@ -10,8 +10,12 @@ import {
   useEditorState,
 } from './useEditorState';
 import { usePlayback } from './usePlayback';
-import { captionTrackOrder, useCaptions } from './useCaptions';
-import { applyTranscriptEdits, resolveProjectCaptions } from './captions';
+import { useCaptions } from './useCaptions';
+import {
+  applyTranscriptEdits,
+  resolveProjectCaptions,
+  tracksScenesUse,
+} from './captions';
 import type { SceneCues } from '@shared/captions';
 import { Preview, type PreviewHandle } from './Preview';
 import { Timeline } from './Timeline';
@@ -402,7 +406,7 @@ export function EditorView({ projectId, onExit }: Props) {
           captionsSupported={platform.capabilities.captions}
           onCaptionsEnabledChange={setCaptionsEnabled}
           captions={captions}
-          captionTrackOrder={captionTrackOrder(editor.project)}
+          captionTrackOrder={tracksScenesUse(editor.project)}
           onSceneFollowCursorChange={(follow) => {
             if (inspectorScene)
               editor.setSceneFollowCursor(inspectorScene.id, follow);

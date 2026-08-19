@@ -18,6 +18,12 @@ export type {
   WordCue,
 } from './types';
 
+export type {
+  CaptionsEvent,
+  CaptionsStatus,
+  TrackTranscript,
+} from './transport';
+
 export { CAPTION_STYLE, CUE_TIMING, captionMetrics } from './style';
 export { chunkWords } from './chunk';
 export { applyCueEdits, cueTexts } from './edits';
@@ -28,4 +34,4 @@ export {
   survivingRanges,
   type ResolveCaptionsInput,
 } from './timeline';
-export { toSubtitleFile } from './subtitles';
+export { sanitizeCaptionLine, toSubtitleFile } from './subtitles';

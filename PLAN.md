@@ -251,14 +251,25 @@ Multi-cam layouts source from: `laptop-screen`, `laptop-cam`, `mobile-cam`.
 │   ├── editor/               # OpenScreen-style timeline
 │   ├── components/ui/        # shadcn primitives
 │   └── store/
+├── shared/                   # compiled into BOTH halves
+│   └── captions/             # cue timing + styling, pure and dep-free
 ├── mobile-pwa/
 │   ├── index.html            # PWA shell served to phone
 │   ├── manifest.webmanifest
 │   ├── service-worker.ts
 │   └── icons/
+├── assets/fonts/             # bundled caption face
 ├── package.json
 └── electron-builder.yml
 ```
+
+`shared/` is the one directory both TypeScript configurations compile, aliased
+`@shared/*` in each. It exists for logic that the renderer and the exporter
+must agree on *exactly* — today, everything that decides when a caption
+appears and how it looks. Two copies of that arithmetic means a preview that
+lies about the export, which is a bug users only find after waiting minutes
+for a render. Keep it pure: no Electron, no DOM, no filesystem. Anything that
+only one half needs belongs in that half.
 
 ---
 

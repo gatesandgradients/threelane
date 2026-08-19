@@ -1,4 +1,4 @@
-import { CAPTION_STYLE, captionMetrics } from '@shared/captions';
+import { CAPTION_STYLE, captionMetrics, sanitizeCaptionLine } from '@shared/captions';
 import captionFontUrl from '../../assets/fonts/ThreelaneCaption-Bold.ttf?url';
 
 /**
@@ -71,8 +71,13 @@ export function drawCaptionLines(
 
   lines.forEach((line, i) => {
     const y = lastBaseline - (lines.length - 1 - i) * lineHeightPx;
-    ctx.strokeText(line, x, y);
-    ctx.fillText(line, x, y);
+    // The same substitution the subtitle file gets. The canvas has no
+    // markup to be confused by, but drawing the raw character here while
+    // the export draws a substituted one is the preview lying in
+    // miniature.
+    const text = sanitizeCaptionLine(line);
+    ctx.strokeText(text, x, y);
+    ctx.fillText(text, x, y);
   });
   ctx.restore();
 }

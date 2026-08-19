@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { platform } from '@/platform';
-import type { CaptionsStatus, TrackKind, TrackTranscript } from '@/platform';
+import type { CaptionsStatus, TrackTranscript } from '@/platform';
 import { cueTexts } from '@shared/captions';
 import { tracksScenesUse } from './captions';
 import type { EditorProject } from './types';
@@ -90,7 +90,11 @@ export function useCaptions(project: EditorProject | null): CaptionsController {
     });
     void platform.captionsRead(projectId).then((stored) => {
       if (!live) return;
-      const loaded = stored ?? {};
+      // Validated rather than trusted: this value crosses the preload
+      // bridge, the one boundary where the two halves' types agree only by
+      // assertion. A shape mismatch here would otherwise surface as a
+      // crash while rendering the editor.
+      const loaded = asTranscriptMap(stored);
       setTranscripts(loaded);
       // A transcript read back from disk is as good as one just generated;
       // reopening a project must not re-run anything.
@@ -158,7 +162,7 @@ export function useCaptions(project: EditorProject | null): CaptionsController {
           if (evt.type === 'run-error') setRunError(evt.message);
           // Tracks the run never reached would otherwise sit on "waiting…"
           // for the rest of the session with nothing coming.
-          setTracks((t) => Object.fromEntries(Object.entries(t).map(idle)));
+          setTracks((t) => Object.fromEntries(Object.entries(t).map(stopIfInFlight)));
           break;
       }
     });
@@ -216,7 +220,7 @@ export function useCaptions(project: EditorProject | null): CaptionsController {
   const cancel = useCallback(() => {
     if (!projectId) return;
     void platform.captionsCancel(projectId);
-    setTracks((t) => Object.fromEntries(Object.entries(t).map(idle)));
+    setTracks((t) => Object.fromEntries(Object.entries(t).map(stopIfInFlight)));
     // The cancelled tracks stay marked as attempted on purpose. Clearing
     // them here would let the auto-start effect fire the moment the run
     // reports itself cancelled — the user would press Cancel and watch it
@@ -320,17 +324,29 @@ export function useCaptions(project: EditorProject | null): CaptionsController {
   };
 }
 
-/** Reset a running or queued track; leave every settled one alone. */
-function idle(
+/** Keep only the entries that really are transcripts. */
+function asTranscriptMap(value: unknown): Record<string, TrackTranscript> {
+  if (!value || typeof value !== 'object') return {};
+  const out: Record<string, TrackTranscript> = {};
+  for (const [trackId, entry] of Object.entries(value)) {
+    if (
+      entry &&
+      typeof entry === 'object' &&
+      Array.isArray((entry as TrackTranscript).words)
+    ) {
+      const transcript = entry as TrackTranscript;
+      out[trackId] = { words: transcript.words, edits: transcript.edits ?? {} };
+    }
+  }
+  return out;
+}
+
+/** Reset a track that was still in flight; leave every settled one alone. */
+function stopIfInFlight(
   entry: [string, TrackCaptionState],
 ): [string, TrackCaptionState] {
   const [id, state] = entry;
   return state.status === 'running' || state.status === 'queued'
     ? [id, { status: 'idle' }]
     : [id, state];
-}
-
-/** Track ids the section should show a row for, in a stable order. */
-export function captionTrackOrder(project: EditorProject | null): TrackKind[] {
-  return project ? tracksScenesUse(project) : [];
 }

@@ -1,5 +1,5 @@
 import { BrowserWindow, ipcMain } from 'electron';
-import type { TranscriptWord } from '@shared/captions';
+import type { CaptionsEvent, TrackTranscript } from '@shared/captions';
 import { probeWhisper } from './binary';
 import { modelReady } from './model';
 import {
@@ -13,7 +13,6 @@ import {
   cancelTranscription,
   isTranscribing,
   transcribeProject,
-  type CaptionsEvent,
 } from './transcribe';
 
 /**
@@ -67,7 +66,12 @@ export function registerCaptionsIpc(): void {
   });
 
   ipcMain.handle('captions:read', async (_e, projectId: string) => {
-    return readTranscripts(projectId);
+    // Unwrap the on-disk envelope. The `version` field is this side's
+    // business; the renderer is handed the bare track map its type says it
+    // gets. (TypeScript cannot check this: the preload bridge is the one
+    // place where the two halves' types meet only by assertion.)
+    const stored = await readTranscripts(projectId);
+    return stored ? stored.tracks : null;
   });
 
   ipcMain.handle(
@@ -76,7 +80,7 @@ export function registerCaptionsIpc(): void {
       _e,
       payload: {
         projectId: string;
-        tracks: Record<string, { words: TranscriptWord[]; edits: Record<string, string> }>;
+        tracks: Record<string, TrackTranscript>;
       },
     ) => {
       // The renderer holds the words and the edits; only the main process

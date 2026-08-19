@@ -27,7 +27,7 @@ export function toSubtitleFile(
         // Layer, Start, End, Style, Name, MarginL, MarginR, MarginV,
         // Effect, Text. Zero margins mean "inherit the style's".
         `Dialogue: 0,${assTime(cue.startMs)},${assTime(cue.endMs)},Caption,,0,0,0,,` +
-        cue.lines.map(escapeText).join('\\N'),
+        cue.lines.map(sanitizeCaptionLine).join('\\N'),
     );
 
   return [
@@ -112,10 +112,14 @@ function assColour(hex: string): string {
 /**
  * Keep transcribed speech from being read as markup. Braces open an
  * override block in ASS and a backslash starts an escape, so a caption
- * containing either would render as something other than what the user
- * proof-read in the sidebar.
+ * containing either would render as something other than the words.
+ *
+ * Exported because the preview canvas has to apply it too. The canvas has
+ * no markup to be confused by and would happily draw a brace — which is
+ * exactly the problem: the preview would then show a character the export
+ * does not. Both renderers draw the same substituted text.
  */
-function escapeText(line: string): string {
+export function sanitizeCaptionLine(line: string): string {
   return line
     .replace(/\\/g, '/')
     .replace(/\{/g, '(')

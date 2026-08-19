@@ -1,6 +1,6 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import type { TranscriptWord } from '@shared/captions';
+import type { TrackTranscript } from '@shared/captions';
 import { projectsRoot } from '../editor/projects';
 
 /**
@@ -18,18 +18,10 @@ import { projectsRoot } from '../editor/projects';
 
 const FILE = 'captions.json';
 
-export interface StoredTrackTranscript {
-  /** Identity of the audio file this transcript was made from. */
+/** A transcript plus the identity of the audio it was made from. */
+export interface StoredTrackTranscript extends TrackTranscript {
   fileSize: number;
   fileMtimeMs: number;
-  /** What the transcriber heard. Never edited in place. */
-  words: TranscriptWord[];
-  /**
-   * The user's corrections, keyed by index into the track's cue list.
-   * Separate from `words` so discarding them is a deletion rather than an
-   * unpick.
-   */
-  edits: Record<string, string>;
 }
 
 export interface StoredTranscripts {
@@ -37,8 +29,10 @@ export interface StoredTranscripts {
   tracks: Record<string, StoredTrackTranscript>;
 }
 
-function storePath(projectId: string): string {
-  return path.join(projectsRoot(), path.basename(projectId), FILE);
+/** The project's folder on disk. `basename` strips any traversal an id
+ *  might smuggle in from the renderer. */
+function projectDir(projectId: string): string {
+  return path.join(projectsRoot(), path.basename(projectId));
 }
 
 /**
@@ -53,7 +47,7 @@ function storePath(projectId: string): string {
 export async function readTranscripts(
   projectId: string,
 ): Promise<StoredTranscripts | null> {
-  const dir = path.join(projectsRoot(), path.basename(projectId));
+  const dir = projectDir(projectId);
   let parsed: StoredTranscripts;
   try {
     parsed = JSON.parse(await fs.readFile(path.join(dir, FILE), 'utf8'));
@@ -82,9 +76,13 @@ export async function writeTranscripts(
   projectId: string,
   data: StoredTranscripts,
 ): Promise<void> {
-  const file = storePath(projectId);
-  await fs.mkdir(path.dirname(file), { recursive: true });
-  await fs.writeFile(file, JSON.stringify(data, null, 2), 'utf8');
+  const dir = projectDir(projectId);
+  await fs.mkdir(dir, { recursive: true });
+  await fs.writeFile(
+    path.join(dir, FILE),
+    JSON.stringify(data, null, 2),
+    'utf8',
+  );
 }
 
 /**
@@ -95,7 +93,7 @@ export async function trackStamp(
   projectId: string,
   trackId: string,
 ): Promise<{ fileSize: number; fileMtimeMs: number } | null> {
-  const dir = path.join(projectsRoot(), path.basename(projectId));
+  const dir = projectDir(projectId);
   const files = await trackFiles(dir);
   const file = files[trackId];
   if (!file) return null;
@@ -123,7 +121,7 @@ export async function trackFilePath(
   projectId: string,
   trackId: string,
 ): Promise<string | null> {
-  const dir = path.join(projectsRoot(), path.basename(projectId));
+  const dir = projectDir(projectId);
   const files = await trackFiles(dir);
   return files[trackId] ? path.join(dir, files[trackId]) : null;
 }
