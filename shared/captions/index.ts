@@ -24,7 +24,15 @@ export type {
   TrackTranscript,
 } from './transport';
 
-export { CAPTION_STYLE, CUE_TIMING, captionMetrics } from './style';
+export {
+  CAPTION_BOX,
+  CAPTION_STYLE,
+  CUE_TIMING,
+  captionBoxRect,
+  captionMetrics,
+  type CaptionBoxRect,
+} from './style';
+export { readCaptionFontMetrics, type CaptionFontMetrics } from './fontMetrics';
 export { chunkWords } from './chunk';
 export { applyCueEdits, cueTexts } from './edits';
 export {

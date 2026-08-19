@@ -5,9 +5,11 @@ import os from 'node:os';
 import { ffmpegBinary } from '../ffmpeg';
 import {
   CAPTION_STYLE,
+  readCaptionFontMetrics,
   splitCuesBySubScene,
   survivingRanges,
   toSubtitleFile,
+  type CaptionFontMetrics,
   type Cue,
 } from '@shared/captions';
 import { captionFontsDir } from '../captions/binary';
@@ -742,6 +744,7 @@ async function renderScene(
   scene: SubScene,
   req: ExportRequest,
   workDir: string,
+  captionFont: CaptionFontMetrics | null,
 ): Promise<string> {
   const canvasW = req.canvas.width;
   const canvasH = req.canvas.height;
@@ -804,7 +807,12 @@ async function renderScene(
   // a stream copy, so burning after it would force a full re-encode of the
   // whole export: roughly double the time, and a generation of quality lost
   // on every captioned render.
-  const subtitleFile = await writeSubtitleFile(scene, req.canvas, workDir);
+  const subtitleFile = await writeSubtitleFile(
+    scene,
+    req.canvas,
+    workDir,
+    captionFont,
+  );
   const videoFilter = sceneFilterGraph(
     scene,
     canvasW,
@@ -907,15 +915,35 @@ async function writeSubtitleFile(
   scene: SubScene,
   canvas: { width: number; height: number },
   workDir: string,
+  font: CaptionFontMetrics | null,
 ): Promise<string | null> {
   if (scene.cues.length === 0) return null;
+  if (!font) {
+    // Unreachable unless the caller stopped loading the font for a
+    // captioned export. Failing here is the point: the alternative is an
+    // unmeasured caption box burned into the delivered video.
+    throw new Error('caption font metrics are required to write subtitles');
+  }
   const name = `${scene.id.replace(/[^a-zA-Z0-9_-]/g, '_')}.ass`;
   await fs.writeFile(
     path.join(workDir, name),
-    toSubtitleFile(scene.cues, canvas),
+    toSubtitleFile(scene.cues, canvas, font),
     'utf8',
   );
   return name;
+}
+
+/**
+ * Read the bundled face's advance widths.
+ *
+ * The subtitle writer sizes the caption box from these, and the preview
+ * canvas sizes its box from the very same parse of the very same file.
+ * That shared number is the only thing keeping the two boxes identical,
+ * so a failure here has to stop the export rather than fall back.
+ */
+async function loadCaptionFontMetrics(): Promise<CaptionFontMetrics> {
+  const file = path.join(captionFontsDir(), CAPTION_STYLE.fontFile);
+  return readCaptionFontMetrics(await fs.readFile(file));
 }
 
 /** Subdirectory of the work directory holding the caption font. */
@@ -954,6 +982,9 @@ export async function exportProject(req: ExportRequest): Promise<{ outputPath: s
     );
     const captioned = [...cuesByScene.values()].some((cues) => cues.length > 0);
     if (captioned) await stageCaptionFont(workDir);
+    // Parsed once for the whole export: every sub-scene's subtitle file
+    // measures against the same metrics.
+    const captionFont = captioned ? await loadCaptionFontMetrics() : null;
 
     // Expand each scene into cut-free sub-scenes, each carrying the cues
     // that play over it. The renderer only ever sees scenes with zero
@@ -965,7 +996,7 @@ export async function exportProject(req: ExportRequest): Promise<{ outputPath: s
       throw new Error('every scene is fully trimmed — nothing to export');
     }
     for (const scene of expanded) {
-      sceneFiles.push(await renderScene(scene, req, workDir));
+      sceneFiles.push(await renderScene(scene, req, workDir, captionFont));
     }
 
     // Concat via demuxer — write a list file, pass to ffmpeg.

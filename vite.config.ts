@@ -1,4 +1,5 @@
 import { defineConfig } from 'vite';
+import { CAPTION_STYLE } from './shared/captions/style';
 import react from '@vitejs/plugin-react';
 import electron from 'vite-plugin-electron/simple';
 import { builtinModules } from 'node:module';
@@ -81,5 +82,14 @@ export default defineConfig({
   build: {
     outDir: 'dist',
     emptyOutDir: true,
+    // The caption renderer needs the bundled face's *bytes*, not just a
+    // URL: it measures advance widths so the caption box matches the one
+    // the exporter burns in. The packaged app is served from file://,
+    // where Chromium refuses to fetch a file:// URL, so the only form the
+    // renderer can actually read is a data URI. Inlining is forced for
+    // this one file and left at the default for everything else — Vite 5
+    // has no per-import `?inline`, that arrived in 6.
+    assetsInlineLimit: (filePath: string) =>
+      filePath.endsWith(CAPTION_STYLE.fontFile) ? true : undefined,
   },
 });
