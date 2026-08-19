@@ -52,15 +52,22 @@ export interface ModelProgress {
   totalBytes: number;
 }
 
+/** How many times a dropped connection is resumed before giving up. */
+const MAX_ATTEMPTS = 5;
+
 /**
  * Ensure the model is present, downloading it if not. Resolves immediately
  * when it already is — which is what makes the second project, and every
  * offline session after the first, free.
  *
  * The download lands in a `.part` file and is only renamed into place after
- * its checksum matches. A `.part` left behind by a killed process is
- * resumed from its current length on the next attempt, so a dropped
- * connection costs the user the remainder rather than the whole file.
+ * its checksum matches. A connection that drops partway leaves that `.part`
+ * on disk and the next attempt resumes from its current length, so a flaky
+ * network costs the user the remainder rather than the whole 142 MB.
+ *
+ * A short read is not corruption. Only a `.part` that reached the full
+ * length and still hashes wrong is discarded — resuming cannot repair
+ * wrong bytes, but it is the entire point for missing ones.
  */
 export async function ensureModel(
   onProgress: (p: ModelProgress) => void,
@@ -81,40 +88,69 @@ export async function ensureModel(
     have = 0;
   }
 
-  if (have < MODEL.bytes) {
-    const res = await fetch(MODEL.url, {
-      signal,
-      headers: have > 0 ? { Range: `bytes=${have}-` } : {},
-    });
-    if (!res.ok || !res.body) {
-      throw new Error(`model download failed: HTTP ${res.status}`);
+  for (let attempt = 1; have < MODEL.bytes; attempt++) {
+    if (attempt > MAX_ATTEMPTS) {
+      throw new Error(
+        `model download stalled at ${have} of ${MODEL.bytes} bytes after ` +
+          `${MAX_ATTEMPTS} attempts — check your connection and retry`,
+      );
     }
-    // A server that ignores our Range replies 200 with the whole file. If
-    // we appended that to what we already had, the result would be a
-    // corrupt file that only the checksum would catch — restart instead.
-    if (have > 0 && res.status !== 206) have = 0;
-
-    let received = have;
-    onProgress({ receivedBytes: received, totalBytes: MODEL.bytes });
-    const out = fs.createWriteStream(part, { flags: have > 0 ? 'a' : 'w' });
-    const source = Readable.fromWeb(res.body as Parameters<typeof Readable.fromWeb>[0]);
-    source.on('data', (chunk: Buffer) => {
-      received += chunk.length;
-      onProgress({ receivedBytes: received, totalBytes: MODEL.bytes });
-    });
-    await pipeline(source, out);
+    try {
+      have = await fetchInto(part, have, onProgress, signal);
+    } catch (e) {
+      // Cancelling is the user's decision, not a failure to retry through.
+      if (signal?.aborted) throw e;
+      // Anything else keeps whatever bytes landed and goes round again.
+      have = await sizeOf(part);
+    }
   }
 
   const digest = await sha256(part);
   if (digest !== MODEL.sha256) {
-    // Whatever this is, it is not the model. Remove it so the next attempt
-    // starts clean instead of resuming a file that can never verify.
+    // Full length, wrong bytes. No amount of resuming fixes that, so remove
+    // it and let the next attempt start clean.
     await fsp.rm(part, { force: true });
     throw new Error('downloaded model failed its checksum — please retry');
   }
 
   await fsp.rename(part, target);
   return target;
+}
+
+/**
+ * One pass at the remaining bytes, appending to the `.part`. Returns the
+ * file's length afterwards — read back from disk rather than counted from
+ * the socket, because that length is what the next Range request resumes
+ * from and only the file itself knows it for certain.
+ */
+async function fetchInto(
+  part: string,
+  have: number,
+  onProgress: (p: ModelProgress) => void,
+  signal?: AbortSignal,
+): Promise<number> {
+  const res = await fetch(MODEL.url, {
+    signal,
+    headers: have > 0 ? { Range: `bytes=${have}-` } : {},
+  });
+  if (!res.ok || !res.body) {
+    throw new Error(`model download failed: HTTP ${res.status}`);
+  }
+  // A server that ignores our Range replies 200 with the whole file. If we
+  // appended that to what we already had, the result would be a corrupt
+  // file that only the checksum would catch — restart instead.
+  if (have > 0 && res.status !== 206) have = 0;
+
+  let received = have;
+  onProgress({ receivedBytes: received, totalBytes: MODEL.bytes });
+  const out = fs.createWriteStream(part, { flags: have > 0 ? 'a' : 'w' });
+  const source = Readable.fromWeb(res.body as Parameters<typeof Readable.fromWeb>[0]);
+  source.on('data', (chunk: Buffer) => {
+    received += chunk.length;
+    onProgress({ receivedBytes: received, totalBytes: MODEL.bytes });
+  });
+  await pipeline(source, out);
+  return sizeOf(part);
 }
 
 async function sizeOf(file: string): Promise<number> {
