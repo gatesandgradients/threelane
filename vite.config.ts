@@ -11,6 +11,20 @@ import path from 'node:path';
 const webOnly =
   process.env.THREELANE_WEB_ONLY === '1' || process.env.SNAPSCREEN_WEB_ONLY === '1';
 
+// The `shared/` directory is compiled into BOTH halves of the app — the
+// renderer bundle and the main-process bundle. Neither `@` nor `@shared`
+// resolves without being restated inside the nested electron builds:
+// vite-plugin-electron gives each entry its own vite config rather than
+// inheriting the outer one.
+const alias = {
+  '@': path.resolve(__dirname, 'src'),
+  '@shared': path.resolve(__dirname, 'shared'),
+};
+const aliasPrefixes = Object.keys(alias);
+function isAliased(id: string): boolean {
+  return aliasPrefixes.some((p) => id === p || id.startsWith(`${p}/`));
+}
+
 // Anything in node_modules should be loaded by Node at runtime — never
 // bundled into main.js. This avoids rollup tripping on optional native
 // deps like ws's `bufferutil` / `utf-8-validate`.
@@ -22,18 +36,11 @@ function isNodeModule(id: string): boolean {
   // '.' + '/' = relative/absolute. Everything else is a bare import → external.
   return !id.startsWith('.') && !path.isAbsolute(id);
 }
+// rollup consults `external` with the raw specifier, before the alias plugin
+// gets a chance to rewrite it — so aliased ids must be exempted here or they
+// are externalised and `require('@shared/...')` survives into the bundle.
 const electronExternal = (id: string): boolean =>
-  id === 'electron' || nodeBuiltins.includes(id) || isNodeModule(id);
-
-// The `shared/` directory is compiled into BOTH halves of the app — the
-// renderer bundle and the main-process bundle. Neither `@` nor `@shared`
-// resolves without being restated inside the nested electron builds:
-// vite-plugin-electron gives each entry its own vite config rather than
-// inheriting the outer one.
-const alias = {
-  '@': path.resolve(__dirname, 'src'),
-  '@shared': path.resolve(__dirname, 'shared'),
-};
+  !isAliased(id) && (id === 'electron' || nodeBuiltins.includes(id) || isNodeModule(id));
 
 export default defineConfig({
   resolve: { alias },
