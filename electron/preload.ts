@@ -43,7 +43,23 @@ contextBridge.exposeInMainWorld('threelane', {
     listProjects: () => ipcRenderer.invoke('editor:listProjects'),
     openProject: (id: string) => ipcRenderer.invoke('editor:openProject', id),
     deleteProject: (id: string) => ipcRenderer.invoke('editor:deleteProject', id),
+    saveProjectSettings: (projectId: string, settings: unknown) =>
+      ipcRenderer.invoke('editor:saveProjectSettings', { projectId, settings }),
     exportProject: (req: unknown) => ipcRenderer.invoke('editor:exportProject', req),
+  },
+  captions: {
+    status: () => ipcRenderer.invoke('captions:status'),
+    transcribe: (projectId: string, trackIds: string[]) =>
+      ipcRenderer.invoke('captions:transcribe', { projectId, trackIds }),
+    cancel: (projectId: string) => ipcRenderer.invoke('captions:cancel', projectId),
+    read: (projectId: string) => ipcRenderer.invoke('captions:read', projectId),
+    save: (projectId: string, tracks: unknown) =>
+      ipcRenderer.invoke('captions:save', { projectId, tracks }),
+    onEvent: (handler: (evt: unknown) => void) => {
+      const listener = (_e: unknown, evt: unknown) => handler(evt);
+      ipcRenderer.on('captions:event', listener);
+      return () => ipcRenderer.off('captions:event', listener);
+    },
   },
   companion: {
     start: () => ipcRenderer.invoke('companion:start'),

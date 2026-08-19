@@ -25,12 +25,18 @@ function isNodeModule(id: string): boolean {
 const electronExternal = (id: string): boolean =>
   id === 'electron' || nodeBuiltins.includes(id) || isNodeModule(id);
 
+// The `shared/` directory is compiled into BOTH halves of the app — the
+// renderer bundle and the main-process bundle. Neither `@` nor `@shared`
+// resolves without being restated inside the nested electron builds:
+// vite-plugin-electron gives each entry its own vite config rather than
+// inheriting the outer one.
+const alias = {
+  '@': path.resolve(__dirname, 'src'),
+  '@shared': path.resolve(__dirname, 'shared'),
+};
+
 export default defineConfig({
-  resolve: {
-    alias: {
-      '@': path.resolve(__dirname, 'src'),
-    },
-  },
+  resolve: { alias },
   plugins: [
     react(),
     ...(webOnly
@@ -40,6 +46,7 @@ export default defineConfig({
             main: {
               entry: 'electron/main.ts',
               vite: {
+                resolve: { alias },
                 build: {
                   outDir: 'dist-electron',
                   rollupOptions: { external: electronExternal },
@@ -49,6 +56,7 @@ export default defineConfig({
             preload: {
               input: path.join(__dirname, 'electron/preload.ts'),
               vite: {
+                resolve: { alias },
                 build: {
                   outDir: 'dist-electron',
                   rollupOptions: { external: electronExternal },

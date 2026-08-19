@@ -9,6 +9,9 @@ import {
   followOffset,
   smoothOffset,
 } from './cursorFollow';
+import type { Cue, SceneCues } from '@shared/captions';
+import { cueAt } from './captions';
+import { drawCaptionLines, loadCaptionFont } from './captionRenderer';
 import type { EditorProject, Scene, SourceRole, SourceTransform } from './types';
 
 interface Props {
@@ -18,6 +21,12 @@ interface Props {
   playing: boolean;
   /** Current output-time ms. Needed for cursor-follow lookup. */
   playheadMs: number;
+  /**
+   * Resolved cues, per scene, on each scene's own post-cut clock. Empty
+   * when captions are off. These are the very cues the exporter burns —
+   * the preview does not derive its own.
+   */
+  sceneCues: SceneCues[];
   onPan?: (role: SourceRole, patch: Partial<SourceTransform>) => void;
 }
 
@@ -31,13 +40,24 @@ export interface PreviewHandle {
  * split, cam in cam-only) — same gesture as OpenScreen.
  */
 export const Preview = forwardRef<PreviewHandle, Props>(function Preview(
-  { project, scene, mediaRef, playing, playheadMs, onPan },
+  { project, scene, mediaRef, playing, playheadMs, sceneCues, onPan },
   outerRef,
 ) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const wrapRef = useRef<HTMLDivElement>(null);
   const playheadRef = useRef(playheadMs);
   playheadRef.current = playheadMs;
+  // Read inside the rAF loop, which must not be torn down and rebuilt every
+  // time a cue's text is corrected.
+  const sceneCuesRef = useRef(sceneCues);
+  sceneCuesRef.current = sceneCues;
+
+  // The bundled face has to be registered before the canvas can ask for it
+  // by name; until it resolves the first frames fall back, which is a few
+  // milliseconds at project open.
+  useEffect(() => {
+    void loadCaptionFont();
+  }, []);
   // Smoothed cursor-follow offset carried across frames. The `key`
   // identifies what's currently driving the follow — a zoom clip
   // (`clip:<id>`), the scene baseline (`scene:<id>`), or nothing (null).
@@ -225,6 +245,16 @@ export const Preview = forwardRef<PreviewHandle, Props>(function Preview(
             drawCursorOverlay(ctx, pos.x, pos.y, minDim);
           }
         }
+
+        // Captions last, so nothing composited above can cover them —
+        // matching the export, where the subtitle filter is the final node
+        // in the scene's graph.
+        const cues =
+          sceneCuesRef.current.find((sc) => sc.sceneId === s.id)?.cues ?? [];
+        const cue: Cue | null = cues.length
+          ? cueAt(s, cues, playheadRef.current)
+          : null;
+        if (cue) drawCaptionLines(ctx, project.canvas, cue.lines);
       } else {
         ctx.fillStyle = '#000';
         ctx.fillRect(0, 0, c.width, c.height);

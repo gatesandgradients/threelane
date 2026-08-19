@@ -270,6 +270,15 @@ export function useEditorState(initial: EditorProject | null) {
   }, []);
 
   /**
+   * Project-wide captions flag. Persisting it is the caller's job — the
+   * editor state is deliberately synchronous and side-effect free, and
+   * writing the manifest is neither.
+   */
+  const setCaptionsEnabled = useCallback((captionsEnabled: boolean) => {
+    setProject((p) => (p ? { ...p, captionsEnabled } : p));
+  }, []);
+
+  /**
    * Toggle scene-wide cursor-follow. Zoom clips each keep their own
    * followCursor bit — this only affects the scene baseline (i.e. the
    * playhead is inside the scene but not inside any zoom clip).
@@ -486,6 +495,7 @@ export function useEditorState(initial: EditorProject | null) {
     splitAt,
     deleteScene,
     setShowCursorOverlay,
+    setCaptionsEnabled,
     setSceneFollowCursor,
     addZoomClip,
     updateZoomClip,

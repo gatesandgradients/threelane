@@ -1,5 +1,8 @@
 import type { TrackKind } from '@/platform';
 import { cn } from '@/lib/utils';
+import { Section } from './InspectorSection';
+import { CaptionsSection } from './CaptionsSection';
+import type { CaptionsController } from './useCaptions';
 import {
   ArrowLeft,
   Camera,
@@ -41,6 +44,11 @@ interface Props {
   onUpdateZoomClip: (clipId: string, patch: Partial<ZoomClip>) => void;
   onRemoveZoomClip: (clipId: string) => void;
   onClearZoomClipSelection: () => void;
+  /** Whether this build can transcribe and burn captions. */
+  captionsSupported: boolean;
+  onCaptionsEnabledChange: (enabled: boolean) => void;
+  captions: CaptionsController;
+  captionTrackOrder: TrackKind[];
 }
 
 /**
@@ -62,6 +70,10 @@ export function Inspector({
   onUpdateZoomClip,
   onRemoveZoomClip,
   onClearZoomClipSelection,
+  captionsSupported,
+  onCaptionsEnabledChange,
+  captions,
+  captionTrackOrder,
 }: Props) {
   const hasScreen = project.tracks.some((t) => t.kind === 'screen');
   const hasCam = project.tracks.some((t) => t.kind === 'laptop-cam');
@@ -286,18 +298,18 @@ export function Inspector({
           Select a scene to edit its layout and audio.
         </div>
       )}
-    </aside>
-  );
-}
 
-function Section({ title, children }: { title: string; children: React.ReactNode }) {
-  return (
-    <div>
-      <div className="text-xs uppercase tracking-wider text-muted-foreground mb-2">
-        {title}
-      </div>
-      {children}
-    </div>
+      {/* Project-wide, so it sits outside every branch above: findable
+          whatever the current scene's layout is, and whether or not a
+          scene is selected at all. */}
+      <CaptionsSection
+        enabled={project.captionsEnabled}
+        supported={captionsSupported}
+        onToggle={onCaptionsEnabledChange}
+        captions={captions}
+        trackOrder={captionTrackOrder}
+      />
+    </aside>
   );
 }
 

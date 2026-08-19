@@ -1,0 +1,7 @@
+# The binary and its version stamp are produced by CI, never committed.
+whisper-cli
+whisper-cli.exe
+VERSION
+*.dll
+*.so
+*.dylib

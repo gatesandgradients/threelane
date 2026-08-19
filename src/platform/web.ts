@@ -1,12 +1,16 @@
 import type {
+  CaptionsEvent,
+  CaptionsStatus,
   ExportRequest,
   ExportResult,
   LoadedProject,
   Platform,
   ProjectHandle,
   ProjectManifest,
+  ProjectSettings,
   ScreenSource,
   TrackKind,
+  TrackTranscript,
 } from './types';
 
 /**
@@ -50,6 +54,12 @@ function extFor(mimeType: string): string {
 
 export const webPlatform: Platform = {
   kind: 'web',
+
+  capabilities: {
+    // No child processes in a browser tab: nothing to transcribe with and
+    // nothing to burn captions in. The editor shows the section disabled.
+    captions: false,
+  },
 
   async listScreenSources(): Promise<ScreenSource[]> {
     // Browser can't enumerate screens up-front — `getDisplayMedia` pops its
@@ -181,6 +191,41 @@ export const webPlatform: Platform = {
       input.click();
     });
   },
+
+  async saveProjectSettings(
+    _projectId: string,
+    _settings: ProjectSettings,
+  ): Promise<void> {
+    // Nothing is persisted in the browser build — projects live in memory
+    // for the length of the tab, so there is no manifest to write back to.
+  },
+
+  // Captions need child processes — a transcriber and ffmpeg — so the
+  // browser build reports the capability as absent and these never run.
+  // They are still implemented rather than thrown from, so a UI bug can't
+  // turn "unsupported" into a crash.
+  async captionsStatus(): Promise<CaptionsStatus> {
+    return {
+      engineReady: false,
+      engineVersion: 'unavailable',
+      engineError: 'captions need the desktop app',
+      modelReady: false,
+    };
+  },
+
+  async captionsTranscribe(): Promise<void> {},
+
+  async captionsCancel(): Promise<void> {},
+
+  captionsSubscribe(_handler: (evt: CaptionsEvent) => void): () => void {
+    return () => {};
+  },
+
+  async captionsRead(): Promise<Record<string, TrackTranscript> | null> {
+    return null;
+  },
+
+  async captionsSave(): Promise<void> {},
 
   async exportProject(_req: ExportRequest): Promise<ExportResult> {
     // Real export happens in Electron. In the browser we surface this as an

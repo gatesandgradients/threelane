@@ -192,6 +192,11 @@ export interface EditorProject {
    *  the composite so the OS cursor stays readable after downscaling to
    *  the output canvas. No effect without `cursorTrack`. */
   showCursorOverlay: boolean;
+  /** Project-wide toggle: transcribe the narration and draw captions on
+   *  the preview and the export. Unlike `showCursorOverlay` this one is
+   *  persisted back to the manifest — a transcript is expensive enough
+   *  that losing the intent on reload would be its own bug. */
+  captionsEnabled: boolean;
 }
 
 export function genSceneId(): string {

@@ -3,6 +3,14 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import os from 'node:os';
 import ffmpegPath from 'ffmpeg-static';
+import {
+  CAPTION_STYLE,
+  splitCuesBySubScene,
+  survivingRanges,
+  toSubtitleFile,
+  type Cue,
+} from '@shared/captions';
+import { captionFontsDir } from '../captions/binary';
 
 /**
  * Scene-by-scene MP4 export.
@@ -85,7 +93,20 @@ export interface ExportRequest {
     samples: { t: number; x: number; y: number }[];
     display: { width: number; height: number };
   };
+  /**
+   * Cues per scene, on each scene's own post-cut clock. Absent when
+   * captions are off.
+   *
+   * Resolved by the editor, not here. The preview drew these exact cues;
+   * re-deriving them at export time would give the two renderers a second
+   * chance to disagree, which is the one failure this feature is shaped to
+   * avoid.
+   */
+  captions?: { sceneId: string; cues: Cue[] }[];
 }
+
+/** A scene ready to render: no cuts left, and the cues for its own range. */
+type SubScene = ExportRequest['scenes'][number] & { cues: Cue[] };
 
 /**
  * Filter sub-graph that frames a single source at target W×H, applying the
@@ -536,9 +557,12 @@ function ffmpegBinary(): string {
   );
 }
 
-function run(args: string[], logTag: string): Promise<void> {
+function run(args: string[], logTag: string, cwd?: string): Promise<void> {
   return new Promise((resolve, reject) => {
-    const p = spawn(ffmpegBinary(), args, { stdio: ['ignore', 'pipe', 'pipe'] });
+    const p = spawn(ffmpegBinary(), args, {
+      stdio: ['ignore', 'pipe', 'pipe'],
+      cwd,
+    });
     let stderr = '';
     p.stderr.on('data', (d) => {
       stderr += d.toString();
@@ -578,6 +602,9 @@ function sceneFilterGraph(
   camIdx: number | null,
   cursorTrack: ExportRequest['cursorTrack'] | undefined,
   screenOffsetMs: number,
+  /** Label the composed video stream is published under. Captions, when
+   *  present, consume it and republish as `[${out}]`. */
+  out: string,
 ): string {
   const layout = scene.layout;
   const durSec = (scene.end - scene.start) / 1000;
@@ -634,8 +661,8 @@ function sceneFilterGraph(
 
   if (layout === 'screen-only' && screenIdx !== null) {
     const stream = buildScreenStream(canvasW, canvasH, 'screen');
-    if (!stream) return `${finalBg};[canvas_bg]copy[outv]`;
-    return `${stream.chain};${stream.outLabel}copy[outv]`;
+    if (!stream) return `${finalBg};[canvas_bg]copy[${out}]`;
+    return `${stream.chain};${stream.outLabel}copy[${out}]`;
   }
   if ((layout === 'cam-only' || layout === 'mobile-only') && camIdx !== null) {
     const { chain, outLabel } = transformedSource(
@@ -646,18 +673,18 @@ function sceneFilterGraph(
       durSec,
       'cam',
     );
-    return `${chain};${outLabel}copy[outv]`;
+    return `${chain};${outLabel}copy[${out}]`;
   }
   if (layout === 'split-horizontal' && screenIdx !== null && camIdx !== null) {
     const isPortrait = orientation === 'portrait' || orientation === 'square';
     const halfW = isPortrait ? canvasW : Math.floor(canvasW / 2);
     const halfH = isPortrait ? Math.floor(canvasH / 2) : canvasH;
     const s = buildScreenStream(halfW, halfH, 'screen');
-    if (!s) return `${finalBg};[canvas_bg]copy[outv]`;
+    if (!s) return `${finalBg};[canvas_bg]copy[${out}]`;
     const c = transformedSource(`${camIdx}:v`, halfW, halfH, scene.camTransform, durSec, 'cam');
     const layoutFilter = isPortrait
-      ? `${s.outLabel}${c.outLabel}vstack=inputs=2[outv]`
-      : `${s.outLabel}${c.outLabel}hstack=inputs=2[outv]`;
+      ? `${s.outLabel}${c.outLabel}vstack=inputs=2[${out}]`
+      : `${s.outLabel}${c.outLabel}hstack=inputs=2[${out}]`;
     return `${s.chain};${c.chain};${layoutFilter}`;
   }
   if (layout === 'screen-with-bubble' && screenIdx !== null && camIdx !== null) {
@@ -672,7 +699,7 @@ function sceneFilterGraph(
         ? canvasH - bubble - margin
         : margin;
     const s = buildScreenStream(canvasW, canvasH, 'screen');
-    if (!s) return `${finalBg};[canvas_bg]copy[outv]`;
+    if (!s) return `${finalBg};[canvas_bg]copy[${out}]`;
     const c = transformedSource(
       `${camIdx}:v`,
       bubble,
@@ -714,15 +741,15 @@ function sceneFilterGraph(
       `[cam_circle][ring]overlay=0:0:format=auto[bubble_final]`;
     return (
       `${s.chain};${c.chain};${maskChain};${ringChain};` +
-      `${s.outLabel}[bubble_final]overlay=${x}:${y}:format=auto[outv]`
+      `${s.outLabel}[bubble_final]overlay=${x}:${y}:format=auto[${out}]`
     );
   }
   // Fallback — solid black.
-  return `${finalBg};[canvas_bg]copy[outv]`;
+  return `${finalBg};[canvas_bg]copy[${out}]`;
 }
 
 async function renderScene(
-  scene: ExportRequest['scenes'][number],
+  scene: SubScene,
   req: ExportRequest,
   workDir: string,
 ): Promise<string> {
@@ -782,6 +809,12 @@ async function renderScene(
     audioFilter = `[${nextIdx}:a]aresample=44100,aformat=channel_layouts=stereo[outa]`;
   }
 
+  // Captions are one extra node on the end of this scene's existing graph
+  // — not a second pass over the finished video. The concat step below is
+  // a stream copy, so burning after it would force a full re-encode of the
+  // whole export: roughly double the time, and a generation of quality lost
+  // on every captioned render.
+  const subtitleFile = await writeSubtitleFile(scene, req.canvas, workDir);
   const videoFilter = sceneFilterGraph(
     scene,
     canvasW,
@@ -791,8 +824,14 @@ async function renderScene(
     camIdx,
     req.cursorTrack,
     screenTrack?.offsetMs ?? 0,
+    subtitleFile ? 'vcomp' : 'outv',
   );
-  const filter = audioFilter ? `${videoFilter};${audioFilter}` : videoFilter;
+  const captionFilter = subtitleFile
+    ? `[vcomp]subtitles=filename=${subtitleFile}:fontsdir=${FONTS_SUBDIR}[outv]`
+    : '';
+  const filter = [videoFilter, captionFilter, audioFilter]
+    .filter(Boolean)
+    .join(';');
 
   args.push('-filter_complex', filter, '-map', '[outv]');
   if (audioFilter) args.push('-map', '[outa]');
@@ -807,53 +846,60 @@ async function renderScene(
   else args.push('-an');
   args.push('-movflags', '+faststart', outFile);
 
-  await run(args, `scene ${scene.id}`);
+  // cwd is the work directory so the subtitle filter can name its file and
+  // its font directory relatively. Every input and output above is an
+  // absolute path, so nothing else is affected.
+  await run(args, `scene ${scene.id}`, workDir);
   return outFile;
 }
 
 /**
- * Expand a scene into a list of trim-free sub-scenes that together cover
- * everything except the cut ranges. Each sub-scene inherits the parent's
- * layout/transforms/zoom clips, with clips clamped or dropped if they
- * fall outside the surviving range. Returns [scene] unchanged if the
- * scene has no trim clips.
+ * Expand a scene into a list of cut-free sub-scenes that together cover
+ * everything except the cut ranges, each carrying the cues that play over
+ * it. Each sub-scene inherits the parent's layout/transforms/zoom clips,
+ * with clips clamped or dropped if they fall outside the surviving range.
  *
- * Why pre-split rather than teach the filter graph about trims? The
- * per-scene graph already does enough work. Treating each surviving
- * range as an independent "scene" reuses the entire render pipeline —
- * concat demuxer then stitches the sub-files just like it already does
- * for scene boundaries.
+ * Why pre-split rather than teach the filter graph about cuts? The
+ * per-scene graph already does enough work. Treating each surviving range
+ * as an independent "scene" reuses the entire render pipeline — the concat
+ * demuxer then stitches the sub-files just like it already does for scene
+ * boundaries.
+ *
+ * The surviving ranges come from the shared captions module rather than
+ * being computed here. The video offsets and the cue offsets have to agree
+ * to the millisecond, and two implementations of "the scene minus its
+ * cuts" is precisely how they would stop agreeing.
  */
 function splitSceneByTrims(
   scene: ExportRequest['scenes'][number],
-): ExportRequest['scenes'] {
-  if (!scene.trimClips || scene.trimClips.length === 0) return [scene];
-  const trims = [...scene.trimClips]
-    .sort((a, b) => a.start - b.start)
-    .map((t) => ({
-      start: Math.max(scene.start, t.start),
-      end: Math.min(scene.end, t.end),
-    }))
-    .filter((t) => t.end > t.start);
+  cues: Cue[],
+): SubScene[] {
+  const ranges = survivingRanges({
+    id: scene.id,
+    start: scene.start,
+    end: scene.end,
+    audioSource: scene.audioSource,
+    cuts: scene.trimClips ?? [],
+  });
+  const cuesPerRange = splitCuesBySubScene(
+    {
+      id: scene.id,
+      start: scene.start,
+      end: scene.end,
+      audioSource: scene.audioSource,
+      cuts: scene.trimClips ?? [],
+    },
+    cues,
+  );
 
-  // Produce surviving ranges: gaps between the sorted trims, clamped to
-  // the scene bounds. Fencepost at scene.start and scene.end.
-  const surviving: Array<{ start: number; end: number }> = [];
-  let cursor = scene.start;
-  for (const t of trims) {
-    if (t.start > cursor) surviving.push({ start: cursor, end: t.start });
-    cursor = Math.max(cursor, t.end);
-  }
-  if (cursor < scene.end) surviving.push({ start: cursor, end: scene.end });
-
-  return surviving.map((range, i) => ({
+  return ranges.map((range, i) => ({
     ...scene,
-    id: `${scene.id}__trim${i}`,
+    id: ranges.length === 1 ? scene.id : `${scene.id}__trim${i}`,
     start: range.start,
     end: range.end,
     // Clip zoom clips to the surviving range. A zoom overlapping the
     // boundary keeps the overlapping portion; a zoom fully inside a
-    // trim is dropped.
+    // cut is dropped.
     zoomClips: scene.zoomClips
       .map((c) => ({
         ...c,
@@ -864,7 +910,54 @@ function splitSceneByTrims(
     // trimClips are consumed by the split — no need to pass them
     // downstream to the renderer.
     trimClips: [],
+    cues: cuesPerRange[i] ?? [],
   }));
+}
+
+/**
+ * Write one sub-scene's cues as a subtitle file inside the work directory.
+ * Returns the bare filename: it is passed to ffmpeg with the work
+ * directory as the process's cwd, so no path ever reaches the filter
+ * graph's option parser — where a Windows drive letter's colon, or a
+ * backslash, would need escaping that is famously easy to get wrong.
+ */
+async function writeSubtitleFile(
+  scene: SubScene,
+  canvas: { width: number; height: number },
+  workDir: string,
+): Promise<string | null> {
+  if (scene.cues.length === 0) return null;
+  const name = `${scene.id.replace(/[^a-zA-Z0-9_-]/g, '_')}.ass`;
+  await fs.writeFile(
+    path.join(workDir, name),
+    toSubtitleFile(scene.cues, canvas),
+    'utf8',
+  );
+  return name;
+}
+
+/** Subdirectory of the work directory holding the caption font. */
+const FONTS_SUBDIR = 'fonts';
+
+/**
+ * Copy the bundled caption font into the work directory.
+ *
+ * libass finds fonts through a directory, and that directory is passed as a
+ * filter option — the same escaping problem as the subtitle path, so it
+ * gets the same fix: a path relative to the ffmpeg process's cwd.
+ *
+ * It goes in its own subdirectory rather than beside the subtitle files
+ * because libass tries to load *every* file in `fontsdir` as a font. Point
+ * it at the work directory and it will read each rendered scene MP4 looking
+ * for glyph tables.
+ */
+async function stageCaptionFont(workDir: string): Promise<void> {
+  const dir = path.join(workDir, FONTS_SUBDIR);
+  await fs.mkdir(dir, { recursive: true });
+  await fs.copyFile(
+    path.join(captionFontsDir(), CAPTION_STYLE.fontFile),
+    path.join(dir, CAPTION_STYLE.fontFile),
+  );
 }
 
 export async function exportProject(req: ExportRequest): Promise<{ outputPath: string }> {
@@ -874,9 +967,18 @@ export async function exportProject(req: ExportRequest): Promise<{ outputPath: s
   const workDir = await fs.mkdtemp(path.join(os.tmpdir(), 'threelane-export-'));
   const sceneFiles: string[] = [];
   try {
-    // Expand each scene into trim-free sub-scenes. The renderer only
-    // ever sees scenes with zero trimClips after this.
-    const expanded = req.scenes.flatMap(splitSceneByTrims);
+    const cuesByScene = new Map(
+      (req.captions ?? []).map((entry) => [entry.sceneId, entry.cues]),
+    );
+    const captioned = [...cuesByScene.values()].some((cues) => cues.length > 0);
+    if (captioned) await stageCaptionFont(workDir);
+
+    // Expand each scene into cut-free sub-scenes, each carrying the cues
+    // that play over it. The renderer only ever sees scenes with zero
+    // trimClips after this.
+    const expanded = req.scenes.flatMap((scene) =>
+      splitSceneByTrims(scene, cuesByScene.get(scene.id) ?? []),
+    );
     if (expanded.length === 0) {
       throw new Error('every scene is fully trimmed — nothing to export');
     }

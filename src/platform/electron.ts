@@ -1,4 +1,6 @@
 import type {
+  CaptionsEvent,
+  CaptionsStatus,
   CompanionDeviceEvent,
   CompanionInfo,
   ExportRequest,
@@ -7,8 +9,10 @@ import type {
   Platform,
   ProjectHandle,
   ProjectManifest,
+  ProjectSettings,
   ScreenSource,
   TrackKind,
+  TrackTranscript,
 } from './types';
 
 /**
@@ -52,7 +56,22 @@ declare global {
         >;
         openProject: (id: string) => Promise<LoadedProject | null>;
         deleteProject: (id: string) => Promise<void>;
+        saveProjectSettings: (
+          projectId: string,
+          settings: ProjectSettings,
+        ) => Promise<void>;
         exportProject: (req: ExportRequest) => Promise<ExportResult>;
+      };
+      captions: {
+        status: () => Promise<CaptionsStatus>;
+        transcribe: (projectId: string, trackIds: string[]) => Promise<void>;
+        cancel: (projectId: string) => Promise<void>;
+        read: (projectId: string) => Promise<Record<string, TrackTranscript> | null>;
+        save: (
+          projectId: string,
+          tracks: Record<string, TrackTranscript>,
+        ) => Promise<void>;
+        onEvent: (handler: (evt: CaptionsEvent) => void) => () => void;
       };
       companion: {
         start: () => Promise<CompanionInfo>;
@@ -81,6 +100,11 @@ function bridge() {
 
 export const electronPlatform: Platform = {
   kind: 'electron',
+
+  capabilities: {
+    // ffmpeg and the transcriber both run as child processes here.
+    captions: true,
+  },
 
   listScreenSources() {
     return bridge().recorder.listScreenSources();
@@ -162,6 +186,29 @@ export const electronPlatform: Platform = {
 
   deleteProject(id) {
     return bridge().editor.deleteProject(id);
+  },
+
+  saveProjectSettings(projectId, settings) {
+    return bridge().editor.saveProjectSettings(projectId, settings);
+  },
+
+  captionsStatus() {
+    return bridge().captions.status();
+  },
+  captionsTranscribe(projectId, trackIds) {
+    return bridge().captions.transcribe(projectId, trackIds);
+  },
+  captionsCancel(projectId) {
+    return bridge().captions.cancel(projectId);
+  },
+  captionsSubscribe(handler) {
+    return bridge().captions.onEvent(handler);
+  },
+  captionsRead(projectId) {
+    return bridge().captions.read(projectId);
+  },
+  captionsSave(projectId, tracks) {
+    return bridge().captions.save(projectId, tracks);
   },
 
   exportProject(req) {
