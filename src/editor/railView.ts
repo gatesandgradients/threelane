@@ -39,20 +39,25 @@ export function resolveRailView(selection: RailSelection): RailView {
 
 /** What the Captions section reports about a transcript it isn't showing. */
 export interface TranscriptSummary {
-  /** Caption lines across every ready track. */
+  /** Caption lines the panel would show, across every ready track. */
   cueCount: number;
-  /** Corrections the user has made, across every ready track. */
+  /** Corrections the user has made, wherever they made them. */
   correctionCount: number;
 }
 
 /**
  * Count what is behind the Edit transcript button.
  *
- * Scoped to the tracks that are actually ready rather than to every key in
- * the map: a transcript for a track no scene plays any more is not
- * something the panel will show, so counting it would promise lines that
- * aren't there. A ready track whose transcript hasn't landed contributes
- * nothing rather than throwing — the two arrive separately.
+ * The two counts are scoped differently, on purpose. Cues are counted over
+ * the tracks that are ready, because that is what the panel will show:
+ * counting a transcript for a track no scene plays any more would promise
+ * lines that aren't there. A ready track whose transcript hasn't landed
+ * contributes nothing rather than throwing — the two arrive separately.
+ *
+ * Corrections are counted over every transcript held, because that is what
+ * a regeneration would throw away. This number and the one in the discard
+ * warning have to be the same number, or the section and the dialog tell
+ * the user two different things about the same decision.
  *
  * Corrections are counted, not judged: zero is returned as zero and the
  * caller decides whether a clause saying so is worth showing.
@@ -62,12 +67,14 @@ export function transcriptSummary(
   readyTrackIds: readonly string[],
 ): TranscriptSummary {
   let cueCount = 0;
-  let correctionCount = 0;
   for (const trackId of readyTrackIds) {
     const transcript = transcripts[trackId];
     if (!transcript) continue;
     cueCount += cueTexts(transcript.words).length;
-    correctionCount += Object.keys(transcript.edits ?? {}).length;
   }
+  const correctionCount = Object.values(transcripts).reduce(
+    (total, transcript) => total + Object.keys(transcript.edits ?? {}).length,
+    0,
+  );
   return { cueCount, correctionCount };
 }

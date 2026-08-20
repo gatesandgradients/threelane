@@ -22,9 +22,11 @@ section and uses it verbatim as the GitHub Release body.
     plays, and only tracks a scene uses are transcribed.
   - Near-silent tracks are skipped rather than transcribed, so the model
     can't hallucinate sentences over dead air and have them burned in.
-  - The transcript is readable and correctable in the sidebar before
-    export; corrections are stored with the project, apart from the raw
-    transcript, and survive reopening.
+  - The transcript sits behind an **Edit transcript** button, which turns
+    the whole rail over to the cues — full height, correctable in place,
+    with **Transcribe again** alongside them. Corrections save as they are
+    typed, are stored with the project apart from the raw transcript, and
+    survive reopening.
   - Transcription is non-blocking and cancellable; only the export button
     waits on it. A failing track doesn't cost the tracks that succeeded.
   - Captions are burned into the pixels per scene, as one more filter node

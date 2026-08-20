@@ -49,11 +49,9 @@ export function CaptionsSection({
   onOpenTranscript,
 }: Props) {
   const engineBroken = supported && captions.engine && !captions.engine.engineReady;
-  const readyTracks = trackOrder.filter(
-    (id) => captions.tracks[id]?.status === 'ready',
-  );
   // A track still running doesn't hold this back: the panel shows whatever
   // has landed, and the rest arrives underneath it.
+  const readyTracks = captions.readyTracksIn(trackOrder);
   const anyReady = readyTracks.length > 0;
   const summary = transcriptSummary(captions.transcripts, readyTracks);
 

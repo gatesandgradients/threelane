@@ -79,7 +79,7 @@ describe('transcriptSummary', () => {
     ).toBe(3);
   });
 
-  it('counts the corrections made on every ready track', () => {
+  it('counts the corrections made on every track', () => {
     const transcripts = {
       'laptop-mic': transcript(['alpha', 'bravo', 'charlie', 'delta'], {
         '0': 'Alpha Bravo Charlie Delta',
@@ -111,11 +111,21 @@ describe('transcriptSummary', () => {
     });
   });
 
-  it('leaves out a transcript for a track no scene plays any more', () => {
+  it('leaves out the lines of a track no scene plays any more', () => {
     const transcripts = {
       'laptop-mic': transcript(['alpha', 'bravo', 'charlie']),
       'mobile-cam': transcript(['one', 'two', 'six', 'ten']),
     };
     expect(transcriptSummary(transcripts, ['laptop-mic']).cueCount).toBe(1);
+  });
+
+  it('still counts a correction on a track no scene plays, because regenerating loses it', () => {
+    // The summary and the discard warning describe the same decision, so
+    // they must not report different numbers of corrections.
+    const transcripts = {
+      'laptop-mic': transcript(['alpha', 'bravo', 'charlie'], { '0': 'Alpha Bravo Charlie' }),
+      'mobile-cam': transcript(['one', 'two', 'six', 'ten'], { '0': 'won too six ten' }),
+    };
+    expect(transcriptSummary(transcripts, ['laptop-mic']).correctionCount).toBe(2);
   });
 });

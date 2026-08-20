@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { platform } from '@/platform';
-import type { CaptionsStatus, TrackTranscript } from '@/platform';
+import type { CaptionsStatus, TrackKind, TrackTranscript } from '@/platform';
 import { cueTexts } from '@shared/captions';
 import { tracksScenesUse } from './captions';
 import type { EditorProject } from './types';
@@ -50,8 +50,10 @@ export interface CaptionsController {
   pendingCount: number;
   regenerate: () => void;
   setCueText: (trackId: string, cueIndex: number, text: string) => void;
-  /** Cue text per track, as the sidebar list shows it. */
+  /** Cue text per track, as the transcript panel shows it. */
   cueTextsFor: (trackId: string) => string[];
+  /** Which of these tracks have a transcript to show, order preserved. */
+  readyTracksIn: (order: readonly TrackKind[]) => TrackKind[];
 }
 
 export function useCaptions(project: EditorProject | null): CaptionsController {
@@ -296,6 +298,12 @@ export function useCaptions(project: EditorProject | null): CaptionsController {
     [transcripts], // eslint-disable-line react-hooks/exhaustive-deps
   );
 
+  const readyTracksIn = useCallback(
+    (order: readonly TrackKind[]) =>
+      order.filter((id) => tracks[id]?.status === 'ready'),
+    [tracks],
+  );
+
   const pendingCount = needed.filter(
     (id) => (tracks[id]?.status ?? 'idle') !== 'ready',
   ).length;
@@ -321,6 +329,7 @@ export function useCaptions(project: EditorProject | null): CaptionsController {
     regenerate,
     setCueText,
     cueTextsFor,
+    readyTracksIn,
   };
 }
 

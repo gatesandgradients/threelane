@@ -4,15 +4,17 @@ import type { TrackKind } from '@/platform';
 import { CueList } from './CueList';
 import type { CaptionsController } from './useCaptions';
 
-/** Label plus the gap above a track's list, when a project has more than
- *  one audio source and the lists have to share the rail. */
-const TRACK_LABEL_HEIGHT = 28;
-/** Never window a list down to a slit, however many tracks are sharing. */
-const MIN_LIST_HEIGHT = 120;
-
 interface Props {
   /** Tracks that have a transcript to show, in the rail's stable order. */
   readyTracks: TrackKind[];
+  /**
+   * How many audio sources the project has, which is what decides whether
+   * a track label earns its line — not how many have finished. Keyed off
+   * the ready count instead, a single-source project would stay unlabelled
+   * while a two-source one silently grew labels as the second track
+   * landed, shifting the list under the user mid-correction.
+   */
+  audioSourceCount: number;
   captions: CaptionsController;
   onBack: () => void;
 }
@@ -38,7 +40,12 @@ interface Props {
  * and since confirming a regeneration closes this panel, that is where the
  * user is standing whenever a run is in flight.
  */
-export function TranscriptPanel({ readyTracks, captions, onBack }: Props) {
+export function TranscriptPanel({
+  readyTracks,
+  audioSourceCount,
+  captions,
+  onBack,
+}: Props) {
   const [confirmingRegenerate, setConfirmingRegenerate] = useState(false);
   const listAreaRef = useRef<HTMLDivElement>(null);
   const [measuredHeight, setMeasuredHeight] = useState<number | null>(null);
@@ -58,17 +65,11 @@ export function TranscriptPanel({ readyTracks, captions, onBack }: Props) {
   }, []);
 
   // Undefined until a measurement lands, which leaves the list on its own
-  // fallback height for the first render. Shared between tracks rather
-  // than handed to each in full: two lists both claiming the whole rail
-  // would put a scroll inside a scroll.
-  const listHeight =
-    measuredHeight === null || readyTracks.length === 0
-      ? undefined
-      : Math.max(
-          MIN_LIST_HEIGHT,
-          Math.floor(measuredHeight / readyTracks.length) -
-            (readyTracks.length > 1 ? TRACK_LABEL_HEIGHT : 0),
-        );
+  // fallback height for the first render. Handed down as measured rather
+  // than divided between tracks: the list caps at this height and the area
+  // around it scrolls, so a second source costs a scroll rather than an
+  // arithmetic guess at what the labels and gaps between them came to.
+  const listHeight = measuredHeight ?? undefined;
 
   return (
     <div className="flex-1 flex flex-col min-h-0 gap-3">
@@ -91,7 +92,7 @@ export function TranscriptPanel({ readyTracks, captions, onBack }: Props) {
             {/* A label on a single-source project would be a heading that
                 says nothing — it only earns its line once the user has to
                 tell two recordings apart. */}
-            {readyTracks.length > 1 && (
+            {audioSourceCount > 1 && (
               <div className="text-[11px] text-muted-foreground shrink-0">{trackId}</div>
             )}
             <CueList

@@ -28,6 +28,10 @@ import type {
   ZoomClip,
 } from './types';
 
+/** Shared by every rail view, so opening the transcript doesn't resize the
+ *  column under the user. */
+const RAIL = 'w-80 shrink-0 border-l border-border/60 p-5';
+
 interface Props {
   project: EditorProject;
   scene: Scene | null;
@@ -123,9 +127,8 @@ export function Inspector({
     return (
       <aside className={cn(RAIL, 'flex flex-col min-h-0 overflow-hidden')}>
         <TranscriptPanel
-          readyTracks={captionTrackOrder.filter(
-            (id) => captions.tracks[id]?.status === 'ready',
-          )}
+          readyTracks={captions.readyTracksIn(captionTrackOrder)}
+          audioSourceCount={captionTrackOrder.length}
           captions={captions}
           onBack={onCloseTranscript}
         />
@@ -348,10 +351,6 @@ export function Inspector({
     </aside>
   );
 }
-
-/** Shared by every rail view, so opening the transcript doesn't resize the
- *  column under the user. */
-const RAIL = 'w-80 shrink-0 border-l border-border/60 p-5';
 
 function LayoutCard({
   icon,
