@@ -1,9 +1,9 @@
 import { useState } from 'react';
-import { Captions as CaptionsIcon, Play, RotateCcw, X } from 'lucide-react';
+import { Captions as CaptionsIcon, Pencil, Play, RotateCcw, X } from 'lucide-react';
 import type { TrackKind } from '@/platform';
 import { cn } from '@/lib/utils';
 import { Section } from './InspectorSection';
-import { CueList } from './CueList';
+import { transcriptSummary, type TranscriptSummary } from './railView';
 import type { CaptionsController, TrackCaptionState } from './useCaptions';
 
 interface Props {
@@ -15,6 +15,8 @@ interface Props {
   captions: CaptionsController;
   /** Tracks the scenes actually play, in a stable order. */
   trackOrder: TrackKind[];
+  /** Hand the whole rail over to the transcript. */
+  onOpenTranscript: () => void;
 }
 
 /**
@@ -26,6 +28,12 @@ interface Props {
  * When the platform can't do captions the section stays put and goes
  * visibly dead, the same way project export reports itself as desktop-only
  * rather than vanishing.
+ *
+ * Everything here reports on the *state* of the feature — the toggle, the
+ * download, the per-track rows, the errors. The transcript itself is not
+ * state, it is a document, and it lives behind the Edit transcript button
+ * in its own panel: several hundred rows of cue text permanently parked in
+ * a 280-pixel column pushed the scene controls below it out of reach.
  */
 export function CaptionsSection({
   enabled,
@@ -33,10 +41,17 @@ export function CaptionsSection({
   onToggle,
   captions,
   trackOrder,
+  onOpenTranscript,
 }: Props) {
   const [confirmingRegenerate, setConfirmingRegenerate] = useState(false);
   const engineBroken = supported && captions.engine && !captions.engine.engineReady;
-  const anyReady = trackOrder.some((id) => captions.tracks[id]?.status === 'ready');
+  const readyTracks = trackOrder.filter(
+    (id) => captions.tracks[id]?.status === 'ready',
+  );
+  // A track still running doesn't hold this back: the panel shows whatever
+  // has landed, and the rest arrives underneath it.
+  const anyReady = readyTracks.length > 0;
+  const summary = transcriptSummary(captions.transcripts, readyTracks);
 
   return (
     <Section title="Captions">
@@ -146,22 +161,21 @@ export function CaptionsSection({
             )
           )}
 
-          {anyReady &&
-            trackOrder.map((trackId) =>
-              captions.tracks[trackId]?.status === 'ready' ? (
-                <div key={trackId} className="space-y-1.5">
-                  {trackOrder.length > 1 && (
-                    <div className="text-[11px] text-muted-foreground">{trackId}</div>
-                  )}
-                  <CueList
-                    cues={captions.cueTextsFor(trackId)}
-                    onChange={(index, text) =>
-                      captions.setCueText(trackId, index, text)
-                    }
-                  />
-                </div>
-              ) : null,
-            )}
+          {anyReady && (
+            <div className="space-y-1.5">
+              <p className="text-[11px] text-muted-foreground">
+                {summaryLine(summary)}
+              </p>
+              <button
+                type="button"
+                onClick={onOpenTranscript}
+                className="flex items-center gap-1.5 px-2.5 py-1.5 w-full justify-center rounded-md border border-border text-xs hover:border-foreground/40"
+              >
+                <Pencil className="size-3.5" />
+                Edit transcript
+              </button>
+            </div>
+          )}
 
           {anyReady && !captions.busy && (
             <div className="space-y-1.5">
@@ -204,16 +218,25 @@ export function CaptionsSection({
                   Transcribe again
                 </button>
               )}
-              <p className="text-[11px] text-muted-foreground">
-                Edit any line above to fix a misheard word. Timings aren’t
-                editable.
-              </p>
             </div>
           )}
         </div>
       )}
     </Section>
   );
+}
+
+/**
+ * What is behind the button, in one line. The corrections clause is left
+ * out entirely when there are none — "0 corrections" reads like a warning
+ * about a transcript nobody has touched yet.
+ */
+function summaryLine(summary: TranscriptSummary): string {
+  const lines = `${summary.cueCount} caption line${summary.cueCount === 1 ? '' : 's'}`;
+  if (summary.correctionCount === 0) return lines;
+  return `${lines} · ${summary.correctionCount} correction${
+    summary.correctionCount === 1 ? '' : 's'
+  }`;
 }
 
 function TrackRow({

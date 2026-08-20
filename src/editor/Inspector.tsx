@@ -2,6 +2,7 @@ import type { TrackKind } from '@/platform';
 import { cn } from '@/lib/utils';
 import { Section } from './InspectorSection';
 import { CaptionsSection } from './CaptionsSection';
+import { TranscriptPanel } from './TranscriptPanel';
 import { resolveRailView } from './railView';
 import type { CaptionsController } from './useCaptions';
 import {
@@ -50,6 +51,10 @@ interface Props {
   onCaptionsEnabledChange: (enabled: boolean) => void;
   captions: CaptionsController;
   captionTrackOrder: TrackKind[];
+  /** The transcript panel has the rail — everything else is unmounted. */
+  transcriptPanelOpen: boolean;
+  onOpenTranscript: () => void;
+  onCloseTranscript: () => void;
 }
 
 /**
@@ -75,14 +80,16 @@ export function Inspector({
   onCaptionsEnabledChange,
   captions,
   captionTrackOrder,
+  transcriptPanelOpen,
+  onOpenTranscript,
+  onCloseTranscript,
 }: Props) {
   // Which of the rail's four views the user is looking at. The decision
   // lives in `railView` rather than in a chain of ternaries here, so the
   // precedence between a selected clip, an open transcript and a selected
   // scene can be checked without mounting the rail.
   const view = resolveRailView({
-    // No caller can open the transcript panel yet.
-    transcriptPanelOpen: false,
+    transcriptPanelOpen,
     zoomClipSelected: !!selectedZoomClip,
     sceneSelected: !!scene,
   });
@@ -110,8 +117,24 @@ export function Inspector({
     }
   };
 
+  // A full takeover, not a section: the transcript is what the rail is for
+  // while it is open, and the cue list needs the whole height.
+  if (view === 'transcript') {
+    return (
+      <aside className={cn(RAIL, 'flex flex-col min-h-0 overflow-hidden')}>
+        <TranscriptPanel
+          readyTracks={captionTrackOrder.filter(
+            (id) => captions.tracks[id]?.status === 'ready',
+          )}
+          captions={captions}
+          onBack={onCloseTranscript}
+        />
+      </aside>
+    );
+  }
+
   return (
-    <aside className="w-80 shrink-0 border-l border-border/60 p-5 space-y-6 overflow-y-auto">
+    <aside className={cn(RAIL, 'space-y-6 overflow-y-auto')}>
       <Section title="Canvas">
         <div className="grid grid-cols-3 gap-2">
           {(['portrait', 'landscape', 'square'] as const).map((o) => (
@@ -320,10 +343,15 @@ export function Inspector({
         onToggle={onCaptionsEnabledChange}
         captions={captions}
         trackOrder={captionTrackOrder}
+        onOpenTranscript={onOpenTranscript}
       />
     </aside>
   );
 }
+
+/** Shared by every rail view, so opening the transcript doesn't resize the
+ *  column under the user. */
+const RAIL = 'w-80 shrink-0 border-l border-border/60 p-5';
 
 function LayoutCard({
   icon,

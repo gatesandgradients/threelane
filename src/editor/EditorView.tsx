@@ -76,6 +76,9 @@ export function EditorView({ projectId, onExit }: Props) {
   const loadFromPlatform = useCallback(async () => {
     setLoadError(null);
     setLoading(true);
+    // A project always opens on the settings view — the transcript panel
+    // belongs to the project the user was reading, not to the next one.
+    editor.closeTranscriptPanel();
     try {
       const loaded = await platform.openProject(projectId ?? undefined);
       if (!loaded) {
@@ -418,6 +421,9 @@ export function EditorView({ projectId, onExit }: Props) {
             if (inspectorScene) editor.removeZoomClip(inspectorScene.id, clipId);
           }}
           onClearZoomClipSelection={editor.clearZoomClipSelection}
+          transcriptPanelOpen={editor.transcriptPanelOpen}
+          onOpenTranscript={editor.openTranscriptPanel}
+          onCloseTranscript={editor.closeTranscriptPanel}
         />
       </div>
 
