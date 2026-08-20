@@ -1,8 +1,14 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { ArrowLeft, Captions as CaptionsIcon, RotateCcw } from 'lucide-react';
 import type { TrackKind } from '@/platform';
 import { CueList } from './CueList';
 import type { CaptionsController } from './useCaptions';
+
+/** Label plus the gap above a track's list, when a project has more than
+ *  one audio source and the lists have to share the rail. */
+const TRACK_LABEL_HEIGHT = 28;
+/** Never window a list down to a slit, however many tracks are sharing. */
+const MIN_LIST_HEIGHT = 120;
 
 interface Props {
   /** Tracks that have a transcript to show, in the rail's stable order. */
@@ -34,9 +40,38 @@ interface Props {
  */
 export function TranscriptPanel({ readyTracks, captions, onBack }: Props) {
   const [confirmingRegenerate, setConfirmingRegenerate] = useState(false);
+  const listAreaRef = useRef<HTMLDivElement>(null);
+  const [measuredHeight, setMeasuredHeight] = useState<number | null>(null);
+
+  // The list can't know how tall the rail is, so the panel tells it, and
+  // keeps telling it: a taller window should mean more cue rows without a
+  // reload. Observing rather than reading once on mount is what makes a
+  // resize re-window instead of leaving a gap at the bottom.
+  useEffect(() => {
+    const area = listAreaRef.current;
+    if (!area || typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(([entry]) => {
+      setMeasuredHeight(entry.contentRect.height);
+    });
+    observer.observe(area);
+    return () => observer.disconnect();
+  }, []);
+
+  // Undefined until a measurement lands, which leaves the list on its own
+  // fallback height for the first render. Shared between tracks rather
+  // than handed to each in full: two lists both claiming the whole rail
+  // would put a scroll inside a scroll.
+  const listHeight =
+    measuredHeight === null || readyTracks.length === 0
+      ? undefined
+      : Math.max(
+          MIN_LIST_HEIGHT,
+          Math.floor(measuredHeight / readyTracks.length) -
+            (readyTracks.length > 1 ? TRACK_LABEL_HEIGHT : 0),
+        );
 
   return (
-    <div className="flex flex-col h-full min-h-0 gap-3">
+    <div className="flex-1 flex flex-col min-h-0 gap-3">
       <button
         type="button"
         onClick={onBack}
@@ -50,7 +85,7 @@ export function TranscriptPanel({ readyTracks, captions, onBack }: Props) {
         Transcript
       </div>
 
-      <div className="flex-1 min-h-0 flex flex-col gap-3 overflow-y-auto">
+      <div ref={listAreaRef} className="flex-1 min-h-0 flex flex-col gap-3 overflow-y-auto">
         {readyTracks.map((trackId) => (
           <div key={trackId} className="flex flex-col min-h-0 gap-1.5">
             {/* A label on a single-source project would be a heading that
@@ -62,6 +97,7 @@ export function TranscriptPanel({ readyTracks, captions, onBack }: Props) {
             <CueList
               cues={captions.cueTextsFor(trackId)}
               onChange={(index, text) => captions.setCueText(trackId, index, text)}
+              viewportHeight={listHeight}
             />
           </div>
         ))}

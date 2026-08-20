@@ -1,7 +1,12 @@
 import { useCallback, useRef, useState } from 'react';
 
 const ROW_HEIGHT = 34;
-const VIEWPORT_HEIGHT = 320;
+/**
+ * Height to window against until the caller has measured its own space.
+ * The first render happens before any measurement can land, and windowing
+ * against nothing would render every row.
+ */
+const DEFAULT_VIEWPORT_HEIGHT = 320;
 /** Rows rendered beyond the viewport so a fast scroll doesn't show gaps. */
 const OVERSCAN = 6;
 
@@ -9,6 +14,12 @@ interface Props {
   /** Cue text in cue order — one row each. */
   cues: string[];
   onChange: (index: number, text: string) => void;
+  /**
+   * Pixels of vertical room this list may use. Given rather than
+   * measured: the list is not the thing that knows how much space it has,
+   * and going looking for it is how a component stops being movable.
+   */
+  viewportHeight?: number;
 }
 
 /**
@@ -23,12 +34,16 @@ interface Props {
  * Text is editable; timings are not, and there is no click-to-seek, no
  * playhead following, and no timeline representation.
  *
- * This component knows nothing about where it is mounted. The rail is a
- * 280-pixel-wide column and finding one wrong word among several hundred
- * rows by eye is genuinely awkward — this is the part of the feature most
- * likely to move once it meets a real recording, so keep it self-contained.
+ * This component knows nothing about where it is mounted — it takes a
+ * height, it does not go looking for one. That is what let it move out of
+ * the Captions section and into the transcript panel, and it should still
+ * be movable afterwards.
  */
-export function CueList({ cues, onChange }: Props) {
+export function CueList({
+  cues,
+  onChange,
+  viewportHeight = DEFAULT_VIEWPORT_HEIGHT,
+}: Props) {
   const [scrollTop, setScrollTop] = useState(0);
   const viewportRef = useRef<HTMLDivElement>(null);
 
@@ -39,7 +54,7 @@ export function CueList({ cues, onChange }: Props) {
   const first = Math.max(0, Math.floor(scrollTop / ROW_HEIGHT) - OVERSCAN);
   const last = Math.min(
     cues.length,
-    Math.ceil((scrollTop + VIEWPORT_HEIGHT) / ROW_HEIGHT) + OVERSCAN,
+    Math.ceil((scrollTop + viewportHeight) / ROW_HEIGHT) + OVERSCAN,
   );
   const visible = cues.slice(first, last);
 
@@ -50,7 +65,7 @@ export function CueList({ cues, onChange }: Props) {
       ref={viewportRef}
       onScroll={onScroll}
       className="rounded-md border border-border overflow-y-auto"
-      style={{ maxHeight: VIEWPORT_HEIGHT }}
+      style={{ maxHeight: viewportHeight }}
     >
       <div style={{ height: cues.length * ROW_HEIGHT, position: 'relative' }}>
         <div
