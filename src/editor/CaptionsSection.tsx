@@ -1,5 +1,4 @@
-import { useState } from 'react';
-import { Captions as CaptionsIcon, Pencil, Play, RotateCcw, X } from 'lucide-react';
+import { Captions as CaptionsIcon, Pencil, Play, X } from 'lucide-react';
 import type { TrackKind } from '@/platform';
 import { cn } from '@/lib/utils';
 import { Section } from './InspectorSection';
@@ -34,6 +33,12 @@ interface Props {
  * state, it is a document, and it lives behind the Edit transcript button
  * in its own panel: several hundred rows of cue text permanently parked in
  * a 280-pixel column pushed the scene controls below it out of reach.
+ *
+ * Transcribing *again* is in the panel too, and only there. It is decided
+ * while reading what the transcriber got wrong, which is not somewhere
+ * this section can be seen from. What stays here is the reporting: a
+ * regeneration closes the panel, so this is where the user is standing
+ * while the run they just started reports itself.
  */
 export function CaptionsSection({
   enabled,
@@ -43,7 +48,6 @@ export function CaptionsSection({
   trackOrder,
   onOpenTranscript,
 }: Props) {
-  const [confirmingRegenerate, setConfirmingRegenerate] = useState(false);
   const engineBroken = supported && captions.engine && !captions.engine.engineReady;
   const readyTracks = trackOrder.filter(
     (id) => captions.tracks[id]?.status === 'ready',
@@ -174,50 +178,6 @@ export function CaptionsSection({
                 <Pencil className="size-3.5" />
                 Edit transcript
               </button>
-            </div>
-          )}
-
-          {anyReady && !captions.busy && (
-            <div className="space-y-1.5">
-              {confirmingRegenerate ? (
-                <div className="rounded-md border border-border p-2.5 space-y-2">
-                  <p className="text-[11px] text-muted-foreground">
-                    {captions.editCount > 0
-                      ? `Transcribing again discards ${captions.editCount} correction${
-                          captions.editCount === 1 ? '' : 's'
-                        } you’ve made. They can’t be reapplied to the new text.`
-                      : 'Transcribe this project’s audio again from scratch?'}
-                  </p>
-                  <div className="grid grid-cols-2 gap-2">
-                    <button
-                      type="button"
-                      onClick={() => setConfirmingRegenerate(false)}
-                      className="px-2 py-1.5 rounded-md border border-border text-xs hover:border-foreground/40"
-                    >
-                      Keep
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setConfirmingRegenerate(false);
-                        captions.regenerate();
-                      }}
-                      className="px-2 py-1.5 rounded-md border border-destructive/60 text-xs text-red-400 hover:border-destructive"
-                    >
-                      Discard
-                    </button>
-                  </div>
-                </div>
-              ) : (
-                <button
-                  type="button"
-                  onClick={() => setConfirmingRegenerate(true)}
-                  className="flex items-center gap-1.5 px-2.5 py-1.5 w-full justify-center rounded-md border border-border text-xs hover:border-foreground/40"
-                >
-                  <RotateCcw className="size-3.5" />
-                  Transcribe again
-                </button>
-              )}
             </div>
           )}
         </div>

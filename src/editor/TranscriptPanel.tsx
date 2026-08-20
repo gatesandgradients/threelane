@@ -1,4 +1,5 @@
-import { ArrowLeft, Captions as CaptionsIcon } from 'lucide-react';
+import { useState } from 'react';
+import { ArrowLeft, Captions as CaptionsIcon, RotateCcw } from 'lucide-react';
 import type { TrackKind } from '@/platform';
 import { CueList } from './CueList';
 import type { CaptionsController } from './useCaptions';
@@ -27,9 +28,13 @@ interface Props {
  * landing underneath adds its cues rather than invalidating a draft.
  *
  * Run status, progress and errors are deliberately not mirrored here.
- * There is one place that reports on a run and it is the settings view.
+ * There is one place that reports on a run and it is the settings view —
+ * and since confirming a regeneration closes this panel, that is where the
+ * user is standing whenever a run is in flight.
  */
 export function TranscriptPanel({ readyTracks, captions, onBack }: Props) {
+  const [confirmingRegenerate, setConfirmingRegenerate] = useState(false);
+
   return (
     <div className="flex flex-col h-full min-h-0 gap-3">
       <button
@@ -65,6 +70,57 @@ export function TranscriptPanel({ readyTracks, captions, onBack }: Props) {
       <p className="text-[11px] text-muted-foreground shrink-0">
         Edit any line to fix a misheard word. Timings aren’t editable.
       </p>
+
+      {/* Regenerating is decided here, while reading what the transcriber
+          got wrong — not two screens away in the settings view. */}
+      {!captions.busy && (
+        <div className="shrink-0">
+          {confirmingRegenerate ? (
+            <div className="rounded-md border border-border p-2.5 space-y-2">
+              <p className="text-[11px] text-muted-foreground">
+                {captions.editCount > 0
+                  ? `Transcribing again discards ${captions.editCount} correction${
+                      captions.editCount === 1 ? '' : 's'
+                    } you’ve made. They can’t be reapplied to the new text.`
+                  : 'Transcribe this project’s audio again from scratch?'}
+              </p>
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={() => setConfirmingRegenerate(false)}
+                  className="px-2 py-1.5 rounded-md border border-border text-xs hover:border-foreground/40"
+                >
+                  Keep
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setConfirmingRegenerate(false);
+                    captions.regenerate();
+                    // Leaving the user inside an editing surface with
+                    // nothing left to edit would be a dead screen, and the
+                    // run they just started reports itself on the view
+                    // they land on.
+                    onBack();
+                  }}
+                  className="px-2 py-1.5 rounded-md border border-destructive/60 text-xs text-red-400 hover:border-destructive"
+                >
+                  Discard
+                </button>
+              </div>
+            </div>
+          ) : (
+            <button
+              type="button"
+              onClick={() => setConfirmingRegenerate(true)}
+              className="flex items-center gap-1.5 px-2.5 py-1.5 w-full justify-center rounded-md border border-border text-xs hover:border-foreground/40"
+            >
+              <RotateCcw className="size-3.5" />
+              Transcribe again
+            </button>
+          )}
+        </div>
+      )}
     </div>
   );
 }
