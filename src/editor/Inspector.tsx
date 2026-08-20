@@ -2,6 +2,7 @@ import type { TrackKind } from '@/platform';
 import { cn } from '@/lib/utils';
 import { Section } from './InspectorSection';
 import { CaptionsSection } from './CaptionsSection';
+import { resolveRailView } from './railView';
 import type { CaptionsController } from './useCaptions';
 import {
   ArrowLeft,
@@ -75,6 +76,17 @@ export function Inspector({
   captions,
   captionTrackOrder,
 }: Props) {
+  // Which of the rail's four views the user is looking at. The decision
+  // lives in `railView` rather than in a chain of ternaries here, so the
+  // precedence between a selected clip, an open transcript and a selected
+  // scene can be checked without mounting the rail.
+  const view = resolveRailView({
+    // No caller can open the transcript panel yet.
+    transcriptPanelOpen: false,
+    zoomClipSelected: !!selectedZoomClip,
+    sceneSelected: !!scene,
+  });
+
   const hasScreen = project.tracks.some((t) => t.kind === 'screen');
   const hasCam = project.tracks.some((t) => t.kind === 'laptop-cam');
   const hasMobile = project.tracks.some((t) => t.kind === 'mobile-cam');
@@ -153,7 +165,7 @@ export function Inspector({
         </label>
       </Section>
 
-      {selectedZoomClip ? (
+      {view === 'zoom-clip' && selectedZoomClip ? (
         <SelectedZoomClipPanel
           clip={selectedZoomClip}
           hasCursorTrack={!!project.cursorTrack}
@@ -161,7 +173,7 @@ export function Inspector({
           onUpdate={(patch) => onUpdateZoomClip(selectedZoomClip.id, patch)}
           onRemove={() => onRemoveZoomClip(selectedZoomClip.id)}
         />
-      ) : scene ? (
+      ) : view === 'scene' && scene ? (
         <>
           <Section title="Scene layout">
             <div className="grid grid-cols-2 gap-2">
@@ -293,11 +305,11 @@ export function Inspector({
             </div>
           </Section>
         </>
-      ) : (
+      ) : view === 'empty' ? (
         <div className="text-sm text-muted-foreground">
           Select a scene to edit its layout and audio.
         </div>
-      )}
+      ) : null}
 
       {/* Project-wide, so it sits outside every branch above: findable
           whatever the current scene's layout is, and whether or not a
