@@ -46,7 +46,8 @@ Other useful scripts:
 
 ```bash
 npm run typecheck  # tsc --noEmit on both renderer and electron configs
-npm run build      # typecheck + vite build (no packaging)
+npm test           # vitest run
+npm run build      # typecheck + tests + vite build (no packaging)
 npm run dist       # build + electron-builder → release/*.dmg
 npm run dev:web    # renderer in a plain browser (no Electron, for UI iteration)
 ```
@@ -119,6 +120,7 @@ git checkout -b feat/your-feature
 4. **Check locally** before opening a PR:
    ```bash
    npm run typecheck
+   npm test
    npm run build
    ```
    And smoke-test the actual app — launch it, exercise the change.
@@ -173,12 +175,25 @@ squash-merge anyway so the merge commit is the one that matters.
 - **Keep Electron/renderer separation clean.** Main-process code lives in
   `electron/`, renderer in `src/`. The boundary crosses via `electron/ipc.ts`
   and `electron/preload.ts` only.
+- **`shared/` is the one exception, and it is a narrow one.** It is compiled
+  by both TypeScript configurations and aliased `@shared/*` in each, for
+  logic the two halves must agree on exactly — currently caption timing and
+  styling, which the preview canvas and the ffmpeg exporter both consume. It
+  must stay pure: no Electron, no DOM, no filesystem, no side effects. If
+  only one half needs it, it does not go here. Adding a second copy of
+  anything in `shared/` defeats the whole point of the directory.
+- **Tests: Vitest.** `npm test` runs them; `npm run build` runs them too, so
+  a failing test fails a packaging build. Test pure logic at a module's
+  public surface — given these inputs, these outputs — never how a module
+  divides work internally. Process, network, and pixel-level rendering are
+  deliberately not tested; they're verified by running the app.
 
 ### Before pushing
 
 ```bash
 npm run typecheck   # must pass
-npm run build       # must pass
+npm test            # must pass
+npm run build       # must pass (runs the tests again)
 ```
 
 If you're touching the recorder, test on actual hardware — emulators
@@ -190,6 +205,7 @@ won't surface camera/mic/screen permission issues.
 
 - [ ] Branch name uses a prefix (`feat/`, `fix/`, etc.)
 - [ ] `npm run typecheck` passes
+- [ ] `npm test` passes
 - [ ] `npm run build` passes
 - [ ] Manually tested the change (say what you did in the PR body)
 - [ ] Commit messages are clear

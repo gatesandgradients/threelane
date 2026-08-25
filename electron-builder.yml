@@ -11,6 +11,27 @@ files:
 asarUnpack:
   - node_modules/ffmpeg-static/**
   - mobile-pwa/**
+# Files that live beside the app rather than inside it.
+#
+#   whisper/ — the transcription binary, built per platform by the release
+#     workflow (see .github/workflows/release.yml). Same treatment as
+#     ffmpeg: an unpacked file we spawn as a child process, never a native
+#     Node module. A local build with an empty resources/whisper simply
+#     ships without it and the Captions section reports as much.
+#   fonts/  — the bundled caption face. Both the export's subtitle
+#     renderer and the preview canvas point at it explicitly, so a project
+#     renders identically on macOS, Windows, and Linux.
+extraResources:
+  - from: resources/whisper
+    to: whisper
+    filter:
+      - '**/*'
+      - '!README.md'
+      - '!.gitignore'
+  - from: assets/fonts
+    to: fonts
+    filter:
+      - '*.ttf'
 # Icon is picked up automatically from build/icon.png (electron-builder
 # convention). Keep a 1024x1024 PNG there; .icns is generated if absent.
 mac:

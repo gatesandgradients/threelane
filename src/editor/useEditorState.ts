@@ -37,6 +37,12 @@ export function useEditorState(initial: EditorProject | null) {
   // Trim lane. It's mutually exclusive with zoom-clip selection — selecting
   // one drops the other so the keyboard handler always has a single target.
   const [selectedTrimClipId, setSelectedTrimClipId] = useState<string | null>(null);
+  // The transcript panel takes the whole rail over when it's open. It lives
+  // here rather than inside the rail because two things outside the panel
+  // close it: selecting a zoom clip, and opening a project. Nothing is
+  // buffered behind this flag — corrections are written through as they're
+  // typed — so closing it can never cost the user an edit.
+  const [transcriptPanelOpen, setTranscriptPanelOpen] = useState(false);
 
   const selectedScene = useMemo(
     () => project?.scenes.find((s) => s.id === selectedSceneId) ?? null,
@@ -55,11 +61,22 @@ export function useEditorState(initial: EditorProject | null) {
 
   /** Select a zoom clip. Also selects its parent scene (the clip lives
    *  in it) and drops any trim-clip selection so the keyboard delete
-   *  handler has one unambiguous target. */
+   *  handler has one unambiguous target. Closes the transcript panel in
+   *  the same action: clicking a clip says "show me this", and the two
+   *  must never both be set. */
   const selectZoomClip = useCallback((sceneId: string, clipId: string) => {
     setSelectedSceneId(sceneId);
     setSelectedZoomClipId(clipId);
     setSelectedTrimClipId(null);
+    setTranscriptPanelOpen(false);
+  }, []);
+
+  const openTranscriptPanel = useCallback(() => {
+    setTranscriptPanelOpen(true);
+  }, []);
+
+  const closeTranscriptPanel = useCallback(() => {
+    setTranscriptPanelOpen(false);
   }, []);
 
   /** Clear zoom-clip selection. Leaves trim-clip and scene selection
@@ -270,6 +287,15 @@ export function useEditorState(initial: EditorProject | null) {
   }, []);
 
   /**
+   * Project-wide captions flag. Persisting it is the caller's job — the
+   * editor state is deliberately synchronous and side-effect free, and
+   * writing the manifest is neither.
+   */
+  const setCaptionsEnabled = useCallback((captionsEnabled: boolean) => {
+    setProject((p) => (p ? { ...p, captionsEnabled } : p));
+  }, []);
+
+  /**
    * Toggle scene-wide cursor-follow. Zoom clips each keep their own
    * followCursor bit — this only affects the scene baseline (i.e. the
    * playhead is inside the scene but not inside any zoom clip).
@@ -334,6 +360,7 @@ export function useEditorState(initial: EditorProject | null) {
       // clip-edit mode — saves the user a second click after "Add".
       setSelectedSceneId(sceneId);
       setSelectedZoomClipId(id);
+      setTranscriptPanelOpen(false);
       return id;
     },
     [],
@@ -476,6 +503,9 @@ export function useEditorState(initial: EditorProject | null) {
     selectedTrimClipId,
     selectTrimClip,
     clearTrimClipSelection,
+    transcriptPanelOpen,
+    openTranscriptPanel,
+    closeTranscriptPanel,
     setCanvas,
     setSceneLayout,
     setSceneAudioSource,
@@ -486,6 +516,7 @@ export function useEditorState(initial: EditorProject | null) {
     splitAt,
     deleteScene,
     setShowCursorOverlay,
+    setCaptionsEnabled,
     setSceneFollowCursor,
     addZoomClip,
     updateZoomClip,

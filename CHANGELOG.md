@@ -5,6 +5,58 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). When
 cutting a release, the release workflow picks the topmost `## [x.y.z]`
 section and uses it verbatim as the GitHub Release body.
 
+## [Unreleased]
+
+### Editor
+
+- **Closed captions.** A project-wide **Captions** toggle in the right-hand
+  rail transcribes the recording's narration on-device and shows the cues
+  on the preview exactly as they will appear in the export. Nothing is
+  uploaded: transcription runs as a local whisper.cpp child process, the
+  way the bundled ffmpeg already does.
+  - Cues are paced for short-form video — three to five words, at most two
+    twenty-character lines, clearing during pauses in speech.
+  - Captions respect timeline cuts. A cue spanning a cut is split around
+    it and the surviving words stay on the moments they were spoken.
+  - Each scene is captioned from the audio source that scene actually
+    plays, and only tracks a scene uses are transcribed.
+  - Near-silent tracks are skipped rather than transcribed, so the model
+    can't hallucinate sentences over dead air and have them burned in.
+  - The transcript sits behind an **Edit transcript** button, which turns
+    the whole rail over to the cues — full height, correctable in place,
+    with **Transcribe again** alongside them. Corrections save as they are
+    typed, are stored with the project apart from the raw transcript, and
+    survive reopening.
+  - Transcription is non-blocking and cancellable; only the export button
+    waits on it. A failing track doesn't cost the tracks that succeeded.
+  - Captions are burned into the pixels per scene, as one more filter node
+    in each scene's existing graph. The concat step stays a stream copy —
+    turning captions on doesn't add a second full transcode.
+  - Projects recorded before this release open unchanged, with captions
+    off and no migration.
+
+### Distribution
+
+- **whisper.cpp** is built from a pinned upstream revision on each
+  platform's release runner and shipped as an unpacked resource beside the
+  app (macOS universal, so both dmg architectures work). The ~142 MB
+  English-only model is **not** bundled — it downloads on first opt-in,
+  is checksum-verified and resumable, and is then shared by every project
+  and available offline.
+- **A caption font is committed to the repository** and pointed at
+  explicitly by both the preview canvas and the subtitle renderer, so the
+  same project renders identically on macOS, Windows, and Linux.
+
+### Internal
+
+- New top-level `shared/` directory, compiled by both the renderer and the
+  main-process TypeScript configurations. It holds the caption timing and
+  styling logic that the preview and the exporter both consume — one copy,
+  so the two cannot drift.
+- **Vitest** added as the project's test runner, with 59 tests covering
+  cue chunking, cut-splitting, scene-local rebasing, subtitle text
+  generation, correction handling, and the silence check.
+
 ## [0.2.1] - 2026-04-25
 
 Linux support lands alongside two export-path fixes caught while

@@ -59,6 +59,16 @@ jobs:
       - name: Vite + tsc build
         run: npm run build
 
+      # The transcription engine ships as an unpacked resource beside the
+      # app, built here rather than vendored: a prebuilt binary would have
+      # to be trusted, and the npm wrappers either compile at install time
+      # against the wrong ABI or clone and build at runtime. Neither
+      # survives packaging. See .github/scripts/build-whisper.sh for the
+      # pinned revision and the per-platform flags.
+      - name: Build whisper.cpp (${{ matrix.platform }})
+        shell: bash
+        run: .github/scripts/build-whisper.sh
+
       - name: electron-builder (${{ matrix.platform }})
         shell: bash
         # --publish=never is load-bearing: without it, electron-builder

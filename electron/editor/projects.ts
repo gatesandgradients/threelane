@@ -85,3 +85,27 @@ export async function openProject(id: string) {
     cursorTrack,
   };
 }
+
+/**
+ * Merge editor-owned settings into an existing manifest.
+ *
+ * Read-modify-write rather than a blind overwrite: recording owns most of
+ * the manifest (tracks, timings, canvas) and the editor must not clobber
+ * any of it just to flip one flag.
+ */
+export async function updateProjectSettings(
+  id: string,
+  settings: { captionsEnabled?: boolean },
+): Promise<void> {
+  const safeId = path.basename(id);
+  if (!safeId || safeId === '.' || safeId === '..') {
+    throw new Error(`invalid project id: ${id}`);
+  }
+  const manifestPath = path.join(projectsRoot(), safeId, 'manifest.json');
+  const raw = await fs.readFile(manifestPath, 'utf8');
+  const manifest = JSON.parse(raw);
+  if (settings.captionsEnabled !== undefined) {
+    manifest.captionsEnabled = settings.captionsEnabled;
+  }
+  await fs.writeFile(manifestPath, JSON.stringify(manifest, null, 2), 'utf8');
+}

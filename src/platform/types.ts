@@ -7,6 +7,17 @@
  * know which one it's talking to.
  */
 
+import type {
+  CaptionsEvent,
+  CaptionsStatus,
+  Cue,
+  TrackTranscript,
+} from '@shared/captions';
+
+// The captions contract is declared once, in `shared/`, because both this
+// half of the app and the main process have to agree on it exactly.
+export type { CaptionsEvent, CaptionsStatus, TrackTranscript };
+
 export type PlatformKind = 'electron' | 'web';
 
 export interface ScreenSource {
@@ -107,6 +118,18 @@ export interface ProjectManifest {
   createdAtMs: number;
   canvas: { width: number; height: number; orientation: 'portrait' | 'landscape' | 'square' };
   tracks: TrackManifestEntry[];
+  /** Project-wide captions toggle. Absent on every project recorded before
+   *  the feature existed, which is what lets them open untouched. */
+  captionsEnabled?: boolean;
+}
+
+/**
+ * Editor-owned settings the editor writes back to the manifest. Recording
+ * fills the rest of the manifest in and never revisits it; these are the
+ * fields that change after the recording is over.
+ */
+export interface ProjectSettings {
+  captionsEnabled: boolean;
 }
 
 export interface CursorSample {
@@ -197,14 +220,40 @@ export interface ExportRequest {
     samples: { t: number; x: number; y: number }[];
     display: { width: number; height: number };
   };
+  /**
+   * Cues per scene, already resolved: chunked, cut around this project's
+   * cuts, and rebased onto each scene's own clock. Absent when captions
+   * are off.
+   *
+   * Resolved here rather than in the exporter on purpose. The preview drew
+   * these exact cues; re-deriving them at export time would give the two
+   * renderers two chances to disagree.
+   */
+  captions?: { sceneId: string; cues: Cue[] }[];
 }
 
 export type ExportResult =
   | { outputPath: string; cancelled?: false }
   | { cancelled: true };
 
+/**
+ * What this platform can actually do. The UI asks these questions rather
+ * than asking which platform it is talking to — a capability can be false
+ * on a platform that mostly works, and `kind` is not a good proxy for it.
+ */
+export interface PlatformCapabilities {
+  /**
+   * Transcribe narration and burn captions. Needs a transcriber binary and
+   * ffmpeg as child processes, so it is desktop-only; the browser build
+   * surfaces the Captions section disabled rather than hiding it.
+   */
+  captions: boolean;
+}
+
 export interface Platform {
   kind: PlatformKind;
+
+  capabilities: PlatformCapabilities;
 
   /** List capturable screens/windows (Electron only; web uses browser picker). */
   listScreenSources(): Promise<ScreenSource[]>;
@@ -219,6 +268,39 @@ export interface Platform {
 
   /** Delete a project and all its files. No-op on web (nothing persisted). */
   deleteProject(id: string): Promise<void>;
+
+  /**
+   * Persist editor-owned settings onto an existing project's manifest.
+   * Merges — fields the editor doesn't own are left exactly as recorded.
+   */
+  saveProjectSettings(projectId: string, settings: ProjectSettings): Promise<void>;
+
+  // --- Captions ---
+
+  /** Whether the transcriber and model are ready on this machine. */
+  captionsStatus(): Promise<CaptionsStatus>;
+
+  /**
+   * Start transcribing the given tracks. Returns as soon as the run is
+   * under way — progress, results, and failures arrive via
+   * `captionsSubscribe`.
+   */
+  captionsTranscribe(projectId: string, trackIds: string[]): Promise<void>;
+
+  /** Stop a run in flight, terminating the transcriber process. */
+  captionsCancel(projectId: string): Promise<void>;
+
+  /** Subscribe to transcription events. Returns unsubscribe. */
+  captionsSubscribe(handler: (evt: CaptionsEvent) => void): () => void;
+
+  /** Read stored transcripts. Null means "not generated yet". */
+  captionsRead(projectId: string): Promise<Record<string, TrackTranscript> | null>;
+
+  /** Persist transcripts and edits alongside the project. */
+  captionsSave(
+    projectId: string,
+    tracks: Record<string, TrackTranscript>,
+  ): Promise<void>;
 
   /** Export a project to MP4 (Electron) or webm (web fallback). */
   exportProject(req: ExportRequest): Promise<ExportResult>;

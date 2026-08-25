@@ -1,5 +1,10 @@
 import type { TrackKind } from '@/platform';
 import { cn } from '@/lib/utils';
+import { Section } from './InspectorSection';
+import { CaptionsSection } from './CaptionsSection';
+import { TranscriptPanel } from './TranscriptPanel';
+import { resolveRailView } from './railView';
+import type { CaptionsController } from './useCaptions';
 import {
   ArrowLeft,
   Camera,
@@ -23,6 +28,10 @@ import type {
   ZoomClip,
 } from './types';
 
+/** Shared by every rail view, so opening the transcript doesn't resize the
+ *  column under the user. */
+const RAIL = 'w-80 shrink-0 border-l border-border/60 p-5';
+
 interface Props {
   project: EditorProject;
   scene: Scene | null;
@@ -41,6 +50,15 @@ interface Props {
   onUpdateZoomClip: (clipId: string, patch: Partial<ZoomClip>) => void;
   onRemoveZoomClip: (clipId: string) => void;
   onClearZoomClipSelection: () => void;
+  /** Whether this build can transcribe and burn captions. */
+  captionsSupported: boolean;
+  onCaptionsEnabledChange: (enabled: boolean) => void;
+  captions: CaptionsController;
+  captionTrackOrder: TrackKind[];
+  /** The transcript panel has the rail — everything else is unmounted. */
+  transcriptPanelOpen: boolean;
+  onOpenTranscript: () => void;
+  onCloseTranscript: () => void;
 }
 
 /**
@@ -62,7 +80,24 @@ export function Inspector({
   onUpdateZoomClip,
   onRemoveZoomClip,
   onClearZoomClipSelection,
+  captionsSupported,
+  onCaptionsEnabledChange,
+  captions,
+  captionTrackOrder,
+  transcriptPanelOpen,
+  onOpenTranscript,
+  onCloseTranscript,
 }: Props) {
+  // Which of the rail's four views the user is looking at. The decision
+  // lives in `railView` rather than in a chain of ternaries here, so the
+  // precedence between a selected clip, an open transcript and a selected
+  // scene can be checked without mounting the rail.
+  const view = resolveRailView({
+    transcriptPanelOpen,
+    zoomClipSelected: !!selectedZoomClip,
+    sceneSelected: !!scene,
+  });
+
   const hasScreen = project.tracks.some((t) => t.kind === 'screen');
   const hasCam = project.tracks.some((t) => t.kind === 'laptop-cam');
   const hasMobile = project.tracks.some((t) => t.kind === 'mobile-cam');
@@ -86,8 +121,23 @@ export function Inspector({
     }
   };
 
+  // A full takeover, not a section: the transcript is what the rail is for
+  // while it is open, and the cue list needs the whole height.
+  if (view === 'transcript') {
+    return (
+      <aside className={cn(RAIL, 'flex flex-col min-h-0 overflow-hidden')}>
+        <TranscriptPanel
+          readyTracks={captions.readyTracksIn(captionTrackOrder)}
+          audioSourceCount={captionTrackOrder.length}
+          captions={captions}
+          onBack={onCloseTranscript}
+        />
+      </aside>
+    );
+  }
+
   return (
-    <aside className="w-80 shrink-0 border-l border-border/60 p-5 space-y-6 overflow-y-auto">
+    <aside className={cn(RAIL, 'space-y-6 overflow-y-auto')}>
       <Section title="Canvas">
         <div className="grid grid-cols-3 gap-2">
           {(['portrait', 'landscape', 'square'] as const).map((o) => (
@@ -141,7 +191,7 @@ export function Inspector({
         </label>
       </Section>
 
-      {selectedZoomClip ? (
+      {view === 'zoom-clip' && selectedZoomClip ? (
         <SelectedZoomClipPanel
           clip={selectedZoomClip}
           hasCursorTrack={!!project.cursorTrack}
@@ -149,7 +199,7 @@ export function Inspector({
           onUpdate={(patch) => onUpdateZoomClip(selectedZoomClip.id, patch)}
           onRemove={() => onRemoveZoomClip(selectedZoomClip.id)}
         />
-      ) : scene ? (
+      ) : view === 'scene' && scene ? (
         <>
           <Section title="Scene layout">
             <div className="grid grid-cols-2 gap-2">
@@ -281,23 +331,24 @@ export function Inspector({
             </div>
           </Section>
         </>
-      ) : (
+      ) : view === 'empty' ? (
         <div className="text-sm text-muted-foreground">
           Select a scene to edit its layout and audio.
         </div>
-      )}
-    </aside>
-  );
-}
+      ) : null}
 
-function Section({ title, children }: { title: string; children: React.ReactNode }) {
-  return (
-    <div>
-      <div className="text-xs uppercase tracking-wider text-muted-foreground mb-2">
-        {title}
-      </div>
-      {children}
-    </div>
+      {/* Project-wide, so it sits outside every branch above: findable
+          whatever the current scene's layout is, and whether or not a
+          scene is selected at all. */}
+      <CaptionsSection
+        enabled={project.captionsEnabled}
+        supported={captionsSupported}
+        onToggle={onCaptionsEnabledChange}
+        captions={captions}
+        trackOrder={captionTrackOrder}
+        onOpenTranscript={onOpenTranscript}
+      />
+    </aside>
   );
 }
 

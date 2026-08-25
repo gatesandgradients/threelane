@@ -11,7 +11,12 @@
     "skipLibCheck": true,
     "noEmit": true,
     "forceConsistentCasingInFileNames": true,
-    "types": ["node"]
+    "types": ["node"],
+    "baseUrl": ".",
+    "paths": {
+      "@shared/*": ["shared/*"]
+    }
   },
-  "include": ["electron"]
+  "include": ["electron", "shared"],
+  "exclude": ["shared/**/*.test.ts"]
 }

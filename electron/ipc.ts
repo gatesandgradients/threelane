@@ -7,7 +7,13 @@ import {
   writeManifest,
 } from './recorder/storage';
 import { startCursorTracking, stopCursorTracking } from './recorder/cursor';
-import { deleteProject, listProjects, openProject, projectsRoot } from './editor/projects';
+import {
+  deleteProject,
+  listProjects,
+  openProject,
+  projectsRoot,
+  updateProjectSettings,
+} from './editor/projects';
 import { exportProject, type ExportRequest } from './editor/export';
 import {
   broadcastStart,
@@ -20,6 +26,7 @@ import {
   waitForDeviceUploads,
 } from './companion/server';
 import { devices, type DeviceEvent } from './companion/state';
+import { registerCaptionsIpc } from './captions/ipc';
 import path from 'node:path';
 
 /**
@@ -29,6 +36,8 @@ import path from 'node:path';
  */
 
 export function registerIpc() {
+  registerCaptionsIpc();
+
   ipcMain.handle('recorder:listScreenSources', async () => {
     return listScreenSources();
   });
@@ -102,6 +111,16 @@ export function registerIpc() {
   ipcMain.handle('editor:deleteProject', async (_e, id: string) => {
     await deleteProject(id);
   });
+
+  ipcMain.handle(
+    'editor:saveProjectSettings',
+    async (
+      _e,
+      payload: { projectId: string; settings: { captionsEnabled?: boolean } },
+    ) => {
+      await updateProjectSettings(payload.projectId, payload.settings);
+    },
+  );
 
   // --------- Companion (mobile PWA) ---------
   //

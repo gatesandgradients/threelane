@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowLeft, Download, Loader2 } from 'lucide-react';
 import { platform } from '@/platform';
 import type { TrackKind } from '@/platform';
@@ -10,6 +10,13 @@ import {
   useEditorState,
 } from './useEditorState';
 import { usePlayback } from './usePlayback';
+import { useCaptions } from './useCaptions';
+import {
+  applyTranscriptEdits,
+  resolveProjectCaptions,
+  tracksScenesUse,
+} from './captions';
+import type { SceneCues } from '@shared/captions';
 import { Preview, type PreviewHandle } from './Preview';
 import { Timeline } from './Timeline';
 import { Inspector } from './Inspector';
@@ -46,10 +53,32 @@ export function EditorView({ projectId, onExit }: Props) {
   const playback = usePlayback(editor.project);
   const previewRef = useRef<PreviewHandle>(null);
   const [exportState, setExportState] = useState<ExportState>({ kind: 'idle' });
+  const captions = useCaptions(editor.project);
+
+  // One resolution of the cues, shared by the preview and the export
+  // request. Deriving them twice is exactly how a preview starts lying.
+  //
+  // Split in two so that folding the user's corrections back into the word
+  // stream — the expensive half — only reruns when a correction actually
+  // changes, not on every drag of a framing slider.
+  const editedTranscripts = useMemo(
+    () => applyTranscriptEdits(captions.transcripts),
+    [captions.transcripts],
+  );
+  const sceneCues = useMemo(
+    () =>
+      editor.project
+        ? resolveProjectCaptions(editor.project, editedTranscripts)
+        : [],
+    [editor.project, editedTranscripts],
+  );
 
   const loadFromPlatform = useCallback(async () => {
     setLoadError(null);
     setLoading(true);
+    // A project always opens on the settings view — the transcript panel
+    // belongs to the project the user was reading, not to the next one.
+    editor.closeTranscriptPanel();
     try {
       const loaded = await platform.openProject(projectId ?? undefined);
       if (!loaded) {
@@ -190,11 +219,29 @@ export function EditorView({ projectId, onExit }: Props) {
     return () => window.removeEventListener('keydown', handler);
   }, [editor, handleDeleteSelection, playback, splitAtPlayhead]);
 
+  /**
+   * Flip the project-wide captions flag and write it straight through to
+   * the manifest. Persisting on every toggle rather than on some later
+   * "save" keeps the editor's existing no-save-button model — and the
+   * manifest is a couple of KB, so there is nothing to batch.
+   */
+  const setCaptionsEnabled = useCallback(
+    (enabled: boolean) => {
+      const project = editor.project;
+      if (!project) return;
+      editor.setCaptionsEnabled(enabled);
+      platform
+        .saveProjectSettings(project.id, { captionsEnabled: enabled })
+        .catch((e) => console.warn('[captions] could not persist toggle:', e));
+    },
+    [editor],
+  );
+
   const startExport = useCallback(async () => {
     if (!editor.project) return;
     setExportState({ kind: 'running' });
     try {
-      const req = buildExportRequest(editor.project);
+      const req = buildExportRequest(editor.project, sceneCues);
       const res = await platform.exportProject(req);
       if ('cancelled' in res && res.cancelled) {
         setExportState({ kind: 'idle' });
@@ -207,7 +254,7 @@ export function EditorView({ projectId, onExit }: Props) {
         message: e instanceof Error ? e.message : String(e),
       });
     }
-  }, [editor.project]);
+  }, [editor.project, sceneCues]);
 
   if (loading) {
     return (
@@ -290,11 +337,20 @@ export function EditorView({ projectId, onExit }: Props) {
           <button
             type="button"
             onClick={startExport}
-            disabled={exportState.kind === 'running' || platform.kind === 'web'}
+            disabled={
+              exportState.kind === 'running' ||
+              platform.kind === 'web' ||
+              // Exporting mid-transcription would burn in whatever cues
+              // happened to exist at that moment and silently ship a
+              // half-captioned video.
+              captions.busy
+            }
             title={
               platform.kind === 'web'
                 ? 'MP4 export is only available in the desktop app'
-                : undefined
+                : captions.busy
+                  ? 'Waiting for captions to finish transcribing'
+                  : undefined
             }
             className={cn(
               'flex items-center gap-2 px-3 py-1.5 rounded-md text-sm',
@@ -321,6 +377,7 @@ export function EditorView({ projectId, onExit }: Props) {
             mediaRef={playback.mediaRef}
             playing={playback.playing}
             playheadMs={playback.playheadMs}
+            sceneCues={sceneCues}
             onPan={(role, patch) => {
               const target = inspectorScene ?? previewScene;
               if (target) editor.updateSceneTransform(target.id, role, patch);
@@ -349,6 +406,10 @@ export function EditorView({ projectId, onExit }: Props) {
             inspectorScene && editor.resetSceneTransform(inspectorScene.id, role)
           }
           onShowCursorOverlayChange={editor.setShowCursorOverlay}
+          captionsSupported={platform.capabilities.captions}
+          onCaptionsEnabledChange={setCaptionsEnabled}
+          captions={captions}
+          captionTrackOrder={tracksScenesUse(editor.project)}
           onSceneFollowCursorChange={(follow) => {
             if (inspectorScene)
               editor.setSceneFollowCursor(inspectorScene.id, follow);
@@ -360,6 +421,9 @@ export function EditorView({ projectId, onExit }: Props) {
             if (inspectorScene) editor.removeZoomClip(inspectorScene.id, clipId);
           }}
           onClearZoomClipSelection={editor.clearZoomClipSelection}
+          transcriptPanelOpen={editor.transcriptPanelOpen}
+          onOpenTranscript={editor.openTranscriptPanel}
+          onCloseTranscript={editor.closeTranscriptPanel}
         />
       </div>
 
@@ -439,6 +503,7 @@ function buildProject(loaded: {
     createdAtMs: number;
     canvas: { orientation: string };
     tracks: unknown[];
+    captionsEnabled?: boolean;
   };
   trackUrls: Record<string, string>;
   location: string;
@@ -519,6 +584,9 @@ function buildProject(loaded: {
     totalDurationMs,
     cursorTrack: loaded.cursorTrack,
     showCursorOverlay: false,
+    // Absent on every project recorded before captions existed — which is
+    // exactly what "opens normally, captions off" means. No migration.
+    captionsEnabled: loaded.manifest.captionsEnabled === true,
   };
 }
 
@@ -561,7 +629,7 @@ function extendTrailingSceneToTotal(
   return next;
 }
 
-function buildExportRequest(p: EditorProject) {
+function buildExportRequest(p: EditorProject, sceneCues: SceneCues[]) {
   return {
     projectId: p.id,
     projectName: p.name,
@@ -607,5 +675,8 @@ function buildExportRequest(p: EditorProject) {
           display: p.cursorTrack.display,
         }
       : undefined,
+    // Resolved, not re-derived. These are the cues the preview has been
+    // drawing; the exporter burns them verbatim.
+    captions: sceneCues.length > 0 ? sceneCues : undefined,
   };
 }

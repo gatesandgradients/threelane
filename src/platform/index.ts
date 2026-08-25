@@ -12,6 +12,8 @@ export const platform: Platform =
     : webPlatform;
 
 export type {
+  CaptionsEvent,
+  CaptionsStatus,
   CompanionDevice,
   CompanionDeviceEvent,
   CompanionDevicePhase,
@@ -23,6 +25,9 @@ export type {
   ScreenSource,
   ProjectHandle,
   ProjectManifest,
+  PlatformCapabilities,
+  ProjectSettings,
   TrackKind,
   TrackManifestEntry,
+  TrackTranscript,
 } from './types';
